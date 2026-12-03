@@ -8,11 +8,17 @@ const router = createRouter({
             path: '/',
             name: 'Home',
             component: () => import('@/pages/Home.vue'),
+            meta: {
+                requiresAuth: false,
+            }
         },
         {
             path: '/profile',
             name: 'Profile',
             component: () => import('@/pages/Profile.vue'),
+            meta: {
+                requiresAuth: true,
+            }
         }
     ]
 });

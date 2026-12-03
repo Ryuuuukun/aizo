@@ -9,7 +9,7 @@ import org.springframework.data.web.config.EnableSpringDataWebSupport;
 		EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 public class AizoApplication {
 
-	static void main(String[] args) {
+	public static void main(String[] args) {
 		SpringApplication.run(AizoApplication.class, args);
 	}
 

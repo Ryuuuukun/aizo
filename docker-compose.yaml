@@ -50,10 +50,10 @@ services:
             KC_HTTP_ENABLED: "true"
             KC_HTTP_RELATIVE_PATH: "/auth"
             KC_PROXY_HEADERS: "xforwarded"
-            KC_HOSTNAME: "http://localhost"
+            KC_HOSTNAME: "http://localhost/auth"
         volumes:
             - aizo-keycloak:/opt/keycloak/data
-            - ./keycloak/realm-aizo.json:/opt/keycloak/data/import/realm-aizo.json:ro
+            - ./keycloak/aizo-realm.json:/opt/keycloak/data/import/aizo-realm.json:ro
         expose:
             - "8080"
         networks:

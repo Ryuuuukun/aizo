@@ -1,52 +1,52 @@
 {
-  "realm": "aizo",
-  "enabled": true,
-  "displayName": "AIZO",
-  "sslRequired": "none",
-  "registrationAllowed": false,
-  "loginWithEmailAllowed": true,
-  "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": true,
-  "clients": [
-    {
-      "clientId": "aizo-frontend",
-      "name": "AIZO Frontend",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": true,
-      "bearerOnly": false,
-      "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
-      "authorizationServicesEnabled": false,
-      "redirectUris": [
-        "http://aizo.local/*"
-      ],
-      "webOrigins": [
-        "http://aizo/local"
-      ],
-      "attributes": {
-        "pcke.code.challenge.method": "S256"
-      }
-    }
-  ],
-  "roles": {
-    "realm": [
-      {
-        "name": "admin",
-        "description": "AIZO administrator"
-      },
-      {
-        "name": "user",
-        "description": "AIZO user"
-      }
-    ]
-  },
-  "defaultRoles": [
-    "user"
-  ],
-  "accessTokenLifespan": 300,
-  "ssoSessionIdleTimeout": 1800,
-  "ssoSessionMaxLifespan": 36000
+    "realm": "aizo",
+    "enabled": true,
+    "displayName": "AIZO",
+    "sslRequired": "none",
+    "registrationAllowed": true,
+    "loginWithEmailAllowed": true,
+    "duplicateEmailsAllowed": false,
+    "resetPasswordAllowed": true,
+    "clients": [
+        {
+            "clientId": "aizo-frontend",
+            "name": "AIZO Frontend",
+            "enabled": true,
+            "protocol": "openid-connect",
+            "publicClient": true,
+            "bearerOnly": false,
+            "standardFlowEnabled": true,
+            "implicitFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": false,
+            "authorizationServicesEnabled": false,
+            "redirectUris": [
+                "http://localhost/*"
+            ],
+            "webOrigins": [
+                "http://localhost"
+            ],
+            "attributes": {
+                "pcke.code.challenge.method": "S256"
+            }
+        }
+    ],
+    "roles": {
+        "realm": [
+            {
+                "name": "admin",
+                "description": "AIZO administrator"
+            },
+            {
+                "name": "user",
+                "description": "AIZO user"
+            }
+        ]
+    },
+    "defaultRoles": [
+        "user"
+    ],
+    "accessTokenLifespan": 300,
+    "ssoSessionIdleTimeout": 1800,
+    "ssoSessionMaxLifespan": 36000
 }
