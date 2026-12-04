@@ -42,7 +42,7 @@ onUnmounted(() => request?.abort())
 <template>
   <div class="log-workspace profile-workspace">
     <header class="workspace-header">
-      <RouterLink class="secondary-button" :to="{ name: 'Home' }"><HugeiconsIcon :icon="ArrowLeft01Icon" :size="16" /> К аналитике</RouterLink>
+      <RouterLink class="secondary-button" :to="{ name: 'Home', query: { screen: 'dashboard' } }"><HugeiconsIcon :icon="ArrowLeft01Icon" :size="16" /> К аналитике</RouterLink>
       <button type="button" class="secondary-button" @click="auth.logout()">Выйти</button>
     </header>
 

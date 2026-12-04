@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import {
@@ -16,6 +16,7 @@ import { apiError, getAnalysis, uploadAnalysis } from '@/api/analyses.ts'
 import { demoReport } from '@/lib/demo-log.ts'
 import { addCounters, DAY, emptyCounters, HOUR, statusGroups, threatTypes, type LogReport } from '@/lib/log-analysis.ts'
 import { useAuthStore } from '@/store/auth.ts'
+import { usePlay } from '@/composable/play.ts'
 import './dashboard.css'
 
 const route = useRoute()
@@ -37,6 +38,10 @@ const headings = {
 }
 
 const analysisId = computed(() => typeof route.query.analysis === 'string' ? route.query.analysis : undefined)
+const showLanding = computed(() =>
+  !analysisId.value && route.query.upload !== '1' &&
+  route.query.view === undefined && route.query.screen !== 'dashboard',
+)
 const source = shallowRef<LogReport>(demoReport())
 const isDemo = computed(() => !analysisId.value)
 const period = ref('all')
@@ -49,6 +54,50 @@ const loading = ref(false)
 const reload = ref(0)
 const automation = ref<InstanceType<typeof AutomationDialog>>()
 let upload: AbortController | undefined
+
+const {
+  canvas: landingCanvas,
+  speed: animationSpeed,
+  maxPetals: animationPetals,
+  maxRadius: animationRadius,
+  blur: animationBlur,
+  grain: animationGrain,
+  centerY: animationCenterY,
+  set: setAnimationCanvas,
+  launch: launchAnimation,
+  stop: stopAnimation,
+} = usePlay()
+animationSpeed.value = 18
+animationPetals.value = 12
+animationRadius.value = 900
+animationBlur.value = 36
+animationGrain.value = 0.035
+animationCenterY.value = 0.44
+
+watch(showLanding, async (visible, _, onCleanup) => {
+  if (!visible) {
+    stopAnimation()
+    return
+  }
+
+  let cancelled = false
+  onCleanup(() => {
+    cancelled = true
+    stopAnimation()
+  })
+
+  await nextTick()
+  if (cancelled || !landingCanvas.value) return
+
+  const context = landingCanvas.value.getContext('2d')
+  if (!context) {
+    console.error('Canvas 2D context is unavailable for the landing animation.')
+    return
+  }
+
+  setAnimationCanvas(landingCanvas.value, context)
+  launchAnimation()
+}, { immediate: true, flush: 'post' })
 
 const number = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
@@ -122,7 +171,7 @@ async function importFile(event: Event) {
 onUnmounted(() => upload?.abort())
 
 function tabQuery(tab: typeof view.value) {
-  return { analysis: analysisId.value, view: tab === 'overview' ? undefined : tab }
+  return { analysis: analysisId.value, screen: 'dashboard', view: tab === 'overview' ? undefined : tab }
 }
 
 const end = computed(() => Math.floor(source.value.last / HOUR) * HOUR + HOUR)
@@ -183,7 +232,20 @@ const responseColor = (group: typeof responses.value[number]) => group.color
 </script>
 
 <template>
-  <div class="log-workspace">
+  <main v-show="showLanding" class="landing-screen">
+    <canvas ref="landingCanvas" class="landing-canvas" aria-hidden="true"></canvas>
+    <section class="landing-content" aria-labelledby="landing-title">
+      <p class="landing-eyebrow">АНАЛИТИКА ВЕБ-ЛОГОВ</p>
+      <h1 id="landing-title">AIZO</h1>
+      <p class="landing-description">Наблюдайте за трафиком. Находите подозрительную активность.</p>
+      <RouterLink class="primary-button landing-button" :to="{ name: 'Home', query: { screen: 'dashboard' } }">
+        Перейти к панели <HugeiconsIcon :icon="ArrowRight01Icon" :size="18" />
+      </RouterLink>
+    </section>
+    <span class="landing-footer">HTTP TRAFFIC · SECURITY SIGNALS · ACCESS LOGS</span>
+  </main>
+
+  <div v-if="!showLanding" class="log-workspace">
     <aside class="log-sidebar">
       <RouterLink class="aizo-brand" :to="{ name: 'Home', query: tabQuery('overview') }" aria-label="Aizo — на обзор">
         <span class="brand-mark"><HugeiconsIcon :icon="Activity01Icon" :size="23" :stroke-width="2.1" /></span>
@@ -217,7 +279,7 @@ const responseColor = (group: typeof responses.value[number]) => group.color
       </div>
     </aside>
 
-    <div class="workspace-main">
+    <div class="workspace-main dashboard-island">
       <header class="workspace-header">
         <div class="breadcrumbs"><span>Аналитика</span><span class="breadcrumb-slash">/</span><strong>{{ activeTab.label }}</strong></div>
         <span class="local-status"><HugeiconsIcon :icon="Shield01Icon" :size="15" /> {{ isDemo ? 'Демо-данные' : 'Серверный анализ' }}</span>

@@ -133,6 +133,17 @@ onUnmounted(() => query?.abort())
         :data="result.items" x-key="path" y-key="count" color="#546ce3" labels-below
         aria-label="Распределение запросов по путям"
       />
+      <ol class="path-chart" aria-label="Распределение запросов по путям">
+        <li v-for="row in result.items" :key="row.path">
+          <div class="path-row-heading">
+            <code>{{ row.path }}</code>
+            <b>{{ number.format(row.count) }}</b>
+          </div>
+          <div class="path-bar-track" aria-hidden="true">
+            <span :style="{ width: (100 * row.count / max) + '%' }"></span>
+          </div>
+        </li>
+      </ol>
     </template>
     <div v-else class="entries-empty"><HugeiconsIcon :icon="Folder01Icon" :size="24" /><strong>По этим фильтрам запросов нет</strong></div>
   </section>
