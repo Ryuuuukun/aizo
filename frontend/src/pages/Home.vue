@@ -223,7 +223,7 @@ const responseGradient = computed(() => {
       </div>
     </aside>
 
-    <div class="workspace-main">
+    <div class="workspace-main dashboard-island">
       <header class="workspace-header">
         <div class="breadcrumbs"><span>Аналитика</span><span class="breadcrumb-slash">/</span><strong>{{ activeTab.label }}</strong></div>
         <span class="local-status"><HugeiconsIcon :icon="Shield01Icon" :size="15" /> {{ isDemo ? 'Демо-данные' : 'Серверный анализ' }}</span>

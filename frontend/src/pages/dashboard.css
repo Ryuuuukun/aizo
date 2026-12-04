@@ -649,3 +649,109 @@
   .log-sidebar { padding: 8px 12px; }
   .dashboard-content { padding: 17px 13px; }
 }
+
+.log-workspace:not(.profile-workspace) {
+  background: #f4f4f5;
+}
+.log-workspace:not(.profile-workspace) .log-sidebar {
+  background: transparent;
+  border: 0;
+}
+.dashboard-island {
+  box-sizing: border-box;
+  min-height: calc(100dvh - 16px);
+  margin: 8px 8px 8px 0;
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.paths-card {
+  padding: 20px;
+}
+.paths-card > .card-heading {
+  align-items: center;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #e4e4e7;
+}
+.paths-card .path-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 16px 0;
+  border: 0;
+  border-bottom: 1px solid #e4e4e7;
+  border-radius: 0;
+  background: transparent;
+}
+.paths-card .analysis-field {
+  gap: 5px;
+  color: #71717a;
+  font-size: 11px;
+  font-weight: 500;
+}
+.paths-card .analysis-field :is(input, select) {
+  height: 34px;
+  padding-inline: 9px;
+  border-radius: 6px;
+  color: #18181b;
+  font-size: 12px;
+}
+.paths-card .path-filter-actions {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.paths-card .path-filter-actions button { min-height: 34px; }
+.paths-card .path-filter-actions .secondary-button {
+  border-color: transparent;
+  background: transparent;
+  color: #71717a;
+}
+.paths-card .path-filter-actions .secondary-button:hover {
+  border-color: #e4e4e7;
+  background: #f4f4f5;
+  color: #18181b;
+}
+.paths-card .path-chart-summary { margin: 0 0 14px; }
+.paths-card .path-chart { gap: 13px; }
+.paths-card .path-chart li { gap: 6px; }
+.paths-card .path-row-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.paths-card .path-row-heading code {
+  min-width: 0;
+  color: #27272a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.paths-card .path-row-heading b {
+  color: #52525b;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.paths-card .path-bar-track { height: 6px; border-radius: 999px; }
+.paths-card .entries-empty {
+  gap: 4px;
+  padding: 28px 12px;
+  border: 0;
+}
+.paths-card .entries-empty > svg { display: none; }
+
+@media (max-width: 680px) {
+  .dashboard-island {
+    min-height: calc(100dvh - 16px);
+    margin: 8px;
+  }
+  .paths-card { padding: 14px; }
+  .paths-card .card-heading { align-items: flex-start; }
+  .paths-card .path-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-block: 12px;
+  }
+}
