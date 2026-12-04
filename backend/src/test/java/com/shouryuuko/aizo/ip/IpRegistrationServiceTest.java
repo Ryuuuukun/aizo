@@ -1,6 +1,7 @@
 package com.shouryuuko.aizo.ip;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
@@ -8,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -133,13 +135,34 @@ class IpRegistrationServiceTest {
     }
 
     @Test
-    void controllerRejectsHostNamesPortsUrlsAndScopedAddresses() {
-        var controller = new IpRegistrationController(service(uri -> { throw new AssertionError("Unexpected external request"); }));
+    void controllerRejectsHostNamesPortsUrlsAndScopedAddresses(@TempDir Path directory) {
+        var controller = new IpRegistrationController(
+                service(uri -> { throw new AssertionError("Unexpected external request"); }),
+                new IpGeolocationService(directory.toString()));
         for (String input : List.of("localhost", "https://8.8.8.8", "1.2.3.4:80", "fe80::1%12",
                 "127.1", "010.0.0.1", "8.8.8.900", "8.8.8.8/24", "::no")) {
             var exception = assertThrows(ResponseStatusException.class, () -> controller.lookup(input));
             assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+            assertEquals(HttpStatus.BAD_REQUEST,
+                    assertThrows(ResponseStatusException.class, () -> controller.location(input)).getStatusCode());
         }
+    }
+
+    @Test
+    void locationUsesNeitherRdapNorDnsWithoutALocalDatabase(@TempDir Path directory) {
+        var controller = new IpRegistrationController(
+                service(uri -> { throw new AssertionError("Unexpected external request"); }),
+                new IpGeolocationService(directory.toString()));
+
+        var publicLocation = controller.location("8.8.8.8").getBody();
+        assertEquals("public", publicLocation.scope());
+        assertFalse(publicLocation.available());
+        assertTrue(publicLocation.message().contains("не подключена"));
+
+        var privateLocation = controller.location("192.168.0.1").getBody();
+        assertEquals("private", privateLocation.scope());
+        assertFalse(privateLocation.available());
+        assertNull(privateLocation.country());
     }
 
     private static IpRegistrationService service(IpRegistrationService.RdapTransport transport) {

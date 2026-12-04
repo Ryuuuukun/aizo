@@ -29,8 +29,11 @@ services:
     backend:
         build: ./backend
         container_name: backend
+        environment:
+            AIZO_GEOIP_DIRECTORY: /app/geoip
         volumes:
             - ./backend/src:/app/src
+            - ./geoip:/app/geoip:ro
             - aizo-backend:/root/.m2
             - aizo-analyses:/app/data/analyses
         expose:

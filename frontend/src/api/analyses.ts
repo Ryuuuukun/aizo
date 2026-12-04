@@ -58,6 +58,19 @@ export interface IpInfo {
   message?: string
 }
 
+export interface IpLocation {
+  scope: IpInfo['scope']
+  countryCode?: string
+  country?: string
+  region?: string
+  city?: string
+  dataset?: string
+  databaseDate?: string
+  source?: string
+  available: boolean
+  message?: string
+}
+
 const resource = (id: string) => `/analyses/${encodeURIComponent(id)}`
 
 export async function uploadAnalysis(file: File, onProgress: (progress: number) => void, signal: AbortSignal) {
@@ -93,6 +106,10 @@ export async function getPaths(id: string, params: PathFilters, signal: AbortSig
 
 export async function getIp(address: string, signal: AbortSignal) {
   return (await client.get<IpInfo>('/ip', { params: { address }, signal })).data
+}
+
+export async function getIpLocation(address: string, signal: AbortSignal) {
+  return (await client.get<IpLocation>('/ip/location', { params: { address }, signal })).data
 }
 
 export function apiError(error: unknown, fallback: string) {
