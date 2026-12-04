@@ -15,7 +15,7 @@ const canvas = ref<HTMLCanvasElement>()
 const hovered = ref<number | null>(null)
 const format = new Intl.NumberFormat('ru-RU')
 const compact = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 })
-const color = computed(() => mode.value === 'requests' ? '#4e65ec' : '#dc687d')
+const color = computed(() => mode.value === 'requests' ? '#18181b' : '#dc687d')
 const values = computed(() => props.points.map(point => point[mode.value]))
 const max = computed(() => {
   const peak = Math.max(0, ...values.value)
