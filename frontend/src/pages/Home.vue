@@ -235,8 +235,20 @@ function toUtcInputValue(timestampMs: number): string {
   return new Date(timestampMs).toISOString().slice(0, 19)
 }
 
+function firstAvailableEventTime(): number {
+  const firstRequest = source.value.requests.reduce((first, request) =>
+    request.time >= start.value && request.time < end.value ? Math.min(first, request.time) : first,
+  Infinity)
+  if (Number.isFinite(firstRequest)) return firstRequest
+
+  const firstAlert = source.value.alerts.reduce((first, alert) =>
+    alert.time >= start.value && alert.time < end.value ? Math.min(first, alert.time) : first,
+  Infinity)
+  return Number.isFinite(firstAlert) ? firstAlert : Math.max(start.value, source.value.first)
+}
+
 watch([source, period], () => {
-  dynamicStartInput.value = toUtcInputValue(Math.max(start.value, source.value.first))
+  dynamicStartInput.value = toUtcInputValue(firstAvailableEventTime())
 }, { immediate: true })
 
 const dynamicStartMs = computed(() => {
@@ -253,10 +265,10 @@ const dynamicStartMs = computed(() => {
 const dynamicEvents = computed<TimedEvent[]>(() => {
   const list: TimedEvent[] = []
   for (const req of source.value.requests) {
-    list.push({ t: req.time, requests: 1, alerts: 0 })
+    if (req.time >= start.value && req.time < end.value) list.push({ t: req.time, requests: 1, alerts: 0 })
   }
   for (const alert of source.value.alerts) {
-    list.push({ t: alert.time, requests: 0, alerts: 1 })
+    if (alert.time >= start.value && alert.time < end.value) list.push({ t: alert.time, requests: 0, alerts: 1 })
   }
   list.sort((a, b) => a.t - b.t)
   return list
@@ -407,7 +419,7 @@ const responseGradient = computed(() => {
           <div class="charts-grid">
             <div class="traffic-stack">
               <TrafficChart :points="points" />
-              <TopIpsChart />
+              <TopIpsChart :entries="source.requests" />
             </div>
             <section class="log-card response-card" aria-labelledby="response-heading">
               <div class="card-heading">
@@ -435,7 +447,6 @@ const responseGradient = computed(() => {
           <div class="log-card dynamic-live-card">
             <div class="card-heading">
               <div>
-                <h2>Скользящее окно</h2>
                 <p>Шаг интервала: {{ (dynamicWindow / Math.max(1, dynamicBins)).toFixed(1) }} сек</p>
               </div>
               <div class="dynamic-controls">

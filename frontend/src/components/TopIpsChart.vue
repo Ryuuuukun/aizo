@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
-import { Activity01Icon, AlertCircleIcon, ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import type { LogEntry } from '@/lib/log-analysis.ts'
 
 export interface IpStatsResponse {
   ip: string
@@ -10,105 +11,45 @@ export interface IpStatsResponse {
 
 type PeriodPreset = 'all' | '24h' | '7d' | '30d' | 'custom'
 
-const props = withDefaults(defineProps<{
-  apiBase?: string
-}>(), {
-  apiBase: import.meta.env.VITE_API_URL ?? '',
-})
+const props = defineProps<{ entries: LogEntry[] }>()
 
 const period = ref<PeriodPreset>('all')
 const customStart = ref('')
 const customEnd = ref('')
 const limit = ref(5)
 
-const items = ref<IpStatsResponse[]>([])
-const loading = ref(false)
-const error = ref('')
-let abortController: AbortController | undefined
-let debounceTimer: ReturnType<typeof setTimeout> | undefined
-
 const format = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
 
+const latestTime = computed(() => props.entries.reduce((latest, entry) => Math.max(latest, entry.time), 0))
+const startTime = computed(() => {
+  if (period.value === 'all') return -Infinity
+  if (period.value === 'custom') return customStart.value ? new Date(customStart.value).getTime() : -Infinity
+  const duration = period.value === '24h' ? 24 : Number(period.value) * 24
+  return latestTime.value - duration * 60 * 60 * 1000
+})
+const endTime = computed(() =>
+  period.value === 'custom' && customEnd.value ? new Date(customEnd.value).getTime() : Infinity,
+)
+const safeLimit = computed(() =>
+  Number.isFinite(limit.value) && limit.value > 0 ? Math.min(100, Math.floor(limit.value)) : 5,
+)
+const items = computed<IpStatsResponse[]>(() => {
+  const counts = new Map<string, number>()
+  for (const entry of props.entries) {
+    if (entry.time < startTime.value || entry.time > endTime.value) continue
+    counts.set(entry.ip, (counts.get(entry.ip) ?? 0) + 1)
+  }
+  return [...counts].map(([ip, count]) => ({ ip, count }))
+    .sort((left, right) => right.count - left.count || left.ip.localeCompare(right.ip))
+    .slice(0, safeLimit.value)
+})
 const maxCount = computed(() => Math.max(1, ...items.value.map(item => item.count)))
 const totalCount = computed(() => items.value.reduce((sum, item) => sum + item.count, 0))
-
-function toLocalIso(value: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`
-}
-
-function normalizeDateTime(value: string): string {
-  if (!value) return ''
-  return value.length === 16 ? `${value}:00` : value
-}
-
-function buildParams(): URLSearchParams {
-  const params = new URLSearchParams()
-  const safeLimit = Number.isFinite(limit.value) && limit.value > 0 ? Math.min(100, Math.floor(limit.value)) : 5
-  params.set('limit', String(safeLimit))
-
-  const now = new Date()
-  if (period.value === '24h') {
-    params.set('startDate', toLocalIso(new Date(now.getTime() - 24 * 60 * 60 * 1000)))
-    params.set('endDate', toLocalIso(now))
-  } else if (period.value === '7d') {
-    params.set('startDate', toLocalIso(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)))
-    params.set('endDate', toLocalIso(now))
-  } else if (period.value === '30d') {
-    params.set('startDate', toLocalIso(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)))
-    params.set('endDate', toLocalIso(now))
-  } else if (period.value === 'custom') {
-    const start = normalizeDateTime(customStart.value)
-    const end = normalizeDateTime(customEnd.value)
-    if (start) params.set('startDate', start)
-    if (end) params.set('endDate', end)
-  }
-
-  return params
-}
-
-async function fetchTopIps() {
-  abortController?.abort()
-  const controller = new AbortController()
-  abortController = controller
-
-  loading.value = true
-  error.value = ''
-
-  try {
-    const response = await fetch(`${props.apiBase}/api/logs/top-ips?${buildParams()}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    })
-    if (!response.ok) {
-      throw new Error(`Ошибка сервера (${response.status})`)
-    }
-    items.value = (await response.json()) as IpStatsResponse[]
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') return
-    error.value = err instanceof Error ? err.message : 'Не удалось загрузить статистику IP'
-  } finally {
-    if (abortController === controller) {
-      loading.value = false
-    }
-  }
-}
 
 function barWidth(count: number): string {
   return `${Math.max(3, Math.round((count / maxCount.value) * 1000) / 10)}%`
 }
-
-watch([period, customStart, customEnd, limit], () => {
-  clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(fetchTopIps, 250)
-})
-
-onMounted(fetchTopIps)
-onUnmounted(() => {
-  clearTimeout(debounceTimer)
-  abortController?.abort()
-})
 </script>
 
 <template>
@@ -155,16 +96,9 @@ onUnmounted(() => {
       </label>
     </div>
 
-    <div v-if="error" class="import-error top-ips-error" role="alert">
-      <HugeiconsIcon :icon="AlertCircleIcon" :size="17" />
-      <span>{{ error }}</span>
-      <button type="button" class="secondary-button" @click="fetchTopIps">Повторить</button>
-    </div>
+    <p v-if="!items.length" class="top-ips-empty">В загруженном журнале нет запросов за выбранный период</p>
 
-    <p v-else-if="loading && !items.length" class="top-ips-empty">Загрузка статистики по IP-адресам…</p>
-    <p v-else-if="!items.length" class="top-ips-empty">За выбранный период записей в базе нет</p>
-
-    <ul v-else class="ip-bars" :class="{ 'is-loading': loading }">
+    <ul v-else class="ip-bars">
       <li v-for="(item, index) in items" :key="item.ip" class="ip-bar-row">
         <div class="ip-bar-head">
           <span class="ip-rank">{{ index + 1 }}</span>
@@ -182,10 +116,6 @@ onUnmounted(() => {
 
     <div class="chart-footer">
       <span><i class="legend-dot" style="background-color: var(--dash-blue)"></i>Показано адресов: {{ items.length }}</span>
-      <button type="button" class="top-ips-refresh" :disabled="loading" @click="fetchTopIps">
-        <HugeiconsIcon :icon="Activity01Icon" :size="13" />
-        {{ loading ? 'Обновление…' : 'Обновить' }}
-      </button>
     </div>
   </section>
 </template>

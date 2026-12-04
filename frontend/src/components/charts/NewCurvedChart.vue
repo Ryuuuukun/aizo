@@ -54,8 +54,8 @@ const buffer = ref<Point[]>([])
 const imperativePaused = ref(false)
 const currentEndMs = ref(0)
 
-let rafId: number | undefined
-let lastFrameTime: number | undefined
+let timerId: number | undefined
+let lastUpdateTime: number | undefined
 
 const isPaused = computed(() => props.paused || imperativePaused.value)
 const safeWindow = computed(() => Math.max(1, props.windowSize))
@@ -134,40 +134,42 @@ function recomputeBins() {
 
 function resetToStart() {
   currentEndMs.value = props.startTime + safeWindow.value * 1000
-  lastFrameTime = undefined
+  lastUpdateTime = undefined
   recomputeBins()
 }
 
-function loop(frameTime: number) {
+function advanceWindow() {
   if (isPaused.value) {
-    lastFrameTime = undefined
+    lastUpdateTime = undefined
     return
   }
 
-  if (lastFrameTime !== undefined) {
-    const dtSec = Math.min(0.1, (frameTime - lastFrameTime) / 1000)
-    currentEndMs.value += dtSec * safeSpeed.value * 1000
-    recomputeBins()
+  const now = performance.now()
+  if (lastUpdateTime !== undefined && safeSpeed.value > 0) {
+    const dtSec = Math.min(0.25, Math.max(0, now - lastUpdateTime) / 1000)
+    if (dtSec > 0) {
+      currentEndMs.value += dtSec * safeSpeed.value * 1000
+      recomputeBins()
+    }
   }
 
-  lastFrameTime = frameTime
-  rafId = window.requestAnimationFrame(loop)
+  lastUpdateTime = now
 }
 
 function startLoop() {
   stopLoop()
   if (!isPaused.value) {
-    lastFrameTime = undefined
-    rafId = window.requestAnimationFrame(loop)
+    lastUpdateTime = performance.now()
+    timerId = window.setInterval(advanceWindow, 50)
   }
 }
 
 function stopLoop() {
-  if (rafId !== undefined) {
-    window.cancelAnimationFrame(rafId)
-    rafId = undefined
+  if (timerId !== undefined) {
+    window.clearInterval(timerId)
+    timerId = undefined
   }
-  lastFrameTime = undefined
+  lastUpdateTime = undefined
 }
 
 watch(() => props.startTime, resetToStart)
