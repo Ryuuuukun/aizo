@@ -485,7 +485,7 @@
   font-weight: 500;
 }
 .nav-link:hover, .profile-link:hover { background: #f4f4f5; color: #18181b; }
-.nav-link.is-current { background: #f4f4f5; color: #18181b; font-weight: 600; }
+.nav-link.is-current { background: #e4e4e7; color: #18181b; font-weight: 600; }
 .nav-link.is-current::before { display: none; }
 .nav-count { background: #f4f4f5; color: #52525b; }
 .source-panel {
@@ -661,9 +661,70 @@
   box-sizing: border-box;
   min-height: calc(100dvh - 16px);
   margin: 8px 8px 8px 0;
+  overflow: hidden;
   border: 1px solid #e4e4e7;
   border-radius: 12px;
   background: #fff;
+}
+
+.landing-screen {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  overflow: hidden;
+  place-items: center;
+  background: #f8fafc;
+  color: #09090b;
+}
+.landing-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.landing-content {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  padding: 32px 20px;
+  text-align: center;
+}
+.landing-eyebrow {
+  color: #71717a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .18em;
+}
+.landing-content h1 {
+  margin: 12px 0;
+  font-size: clamp(76px, 15vw, 156px);
+  font-weight: 700;
+  letter-spacing: -.09em;
+  line-height: .95;
+}
+.landing-description {
+  max-width: 420px;
+  color: #52525b;
+  font-size: clamp(14px, 2vw, 17px);
+}
+.landing-button {
+  min-height: 44px;
+  margin-top: 30px;
+  padding-inline: 22px;
+  border-radius: 999px;
+  text-decoration: none;
+}
+.landing-footer {
+  position: absolute;
+  bottom: 24px;
+  color: #a1a1aa;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .12em;
+  text-align: center;
 }
 
 .paths-card {
