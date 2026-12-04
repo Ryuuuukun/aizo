@@ -59,12 +59,12 @@ export function usePlay() {
     let noiseContext: CanvasRenderingContext2D | null = null;
 
     const gradientColors = ref<string[]>([
-        '#00D4FF',
-        '#1C7ED6',
-        '#2A32C7',
-        '#2E1585',
-        '#190B47',
-        '#08041A'
+        '#93c5fd',
+        '#a5b4fc',
+        '#c4b5fd',
+        '#d8b4fe',
+        '#e9a8f5',
+        '#f9a8d4'
     ]);
 
     function clamp(value: number, min: number, max: number) {
@@ -491,7 +491,7 @@ export function usePlay() {
         ctx.save();
 
         ctx.globalAlpha = alpha;
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = 'multiply';
 
         createPetalPath(
             ctx,
@@ -515,7 +515,7 @@ export function usePlay() {
 
         ctx.clearRect(0, 0, width, height);
 
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = 'multiply';
 
         const ordered = [...petals].sort(
             (a, b) => b.radius - a.radius,
@@ -586,7 +586,7 @@ export function usePlay() {
 
         ctx.save();
 
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = 'multiply';
         ctx.globalAlpha = 0.42;
         ctx.filter = `blur(${amount * 1.8}px)`;
 
@@ -596,7 +596,7 @@ export function usePlay() {
 
         ctx.save();
 
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = 'multiply';
         ctx.globalAlpha = 0.55;
         ctx.filter = `blur(${amount}px)`;
 
@@ -606,7 +606,7 @@ export function usePlay() {
 
         ctx.save();
 
-        ctx.globalCompositeOperation = 'screen';
+        ctx.globalCompositeOperation = 'multiply';
         ctx.globalAlpha = 0.38;
         ctx.filter = `blur(${amount * 0.65}px)`;
 
@@ -645,7 +645,7 @@ export function usePlay() {
         drawPetals();
 
         ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = '#101010';
+        ctx.fillStyle = '#f8fafc';
         ctx.fillRect(0, 0, width, height);
 
         compositePetals();

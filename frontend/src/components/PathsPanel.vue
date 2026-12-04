@@ -131,13 +131,13 @@ onUnmounted(() => query?.abort())
       </div>
       <ol class="path-chart" aria-label="Распределение запросов по путям">
         <li v-for="row in result.items" :key="row.path">
-          <div class="path-bar-row">
-            <div class="path-bar-track" aria-hidden="true">
-              <span :style="{ width: (100 * row.count / max) + '%' }"></span>
-            </div>
+          <div class="path-row-heading">
+            <code>{{ row.path }}</code>
             <b>{{ number.format(row.count) }}</b>
           </div>
-          <code>{{ row.path }}</code>
+          <div class="path-bar-track" aria-hidden="true">
+            <span :style="{ width: (100 * row.count / max) + '%' }"></span>
+          </div>
         </li>
       </ol>
     </template>
