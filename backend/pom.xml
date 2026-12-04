@@ -108,6 +108,12 @@
 			<artifactId>lombok-mapstruct-binding</artifactId>
 			<version>${lombok-mapstruct-binding.version}</version>
 		</dependency>
+
+		<dependency>
+			<groupId>nl.basjes.parse.httpdlog</groupId>
+			<artifactId>httpdlog-parser</artifactId>
+			<version>5.9.0</version>
+		</dependency>
 	</dependencies>
 
 	<build>
