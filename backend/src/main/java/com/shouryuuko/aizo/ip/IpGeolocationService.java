@@ -54,6 +54,16 @@ public class IpGeolocationService {
         }
     }
 
+    public IpCountry country(String literal) {
+        try {
+            IpLocation location = lookup(IpNetwork.parseAddress(literal));
+            if (location.countryCode() == null || location.country() == null) return null;
+            return new IpCountry(location.countryCode(), location.country());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     private static IpLocation locationFrom(Map<?, ?> record, Source source, String date) {
         Map<?, ?> countryRecord = asMap(record.get("country"));
         String code = text(countryRecord.get("iso_code"));

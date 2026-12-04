@@ -34,6 +34,22 @@ export interface PathTraffic {
   items: { path: string; count: number }[]
 }
 
+export interface IpStats {
+  ip: string
+  count: number
+}
+
+export interface IpCountry {
+  countryCode: string
+  country: string
+  ipCount: number
+}
+
+export interface TopIpsResponse {
+  items: IpStats[]
+  countries: IpCountry[]
+}
+
 export interface IpInfo {
   address: string
   scope: 'public' | 'private' | 'special'
@@ -104,6 +120,12 @@ export async function getPaths(id: string, params: PathFilters, signal: AbortSig
   return (await client.get<PathTraffic>(resource(id) + '/paths', { params, signal })).data
 }
 
+export async function getTopIps(id: string, params: {
+  from?: number; to?: number; limit: number; countryCode?: string
+}, signal: AbortSignal) {
+  return (await client.get<TopIpsResponse>(resource(id) + '/top-ips', { params, signal })).data
+}
+
 export async function getIp(address: string, signal: AbortSignal) {
   return (await client.get<IpInfo>('/ip', { params: { address }, signal })).data
 }
@@ -112,12 +134,12 @@ export async function getIpLocation(address: string, signal: AbortSignal) {
   return (await client.get<IpLocation>('/ip/location', { params: { address }, signal })).data
 }
 
-export function apiError(error: unknown, fallback: string) {
+export function apiError(error: unknown, fallback: string, notFoundFallback = fallback) {
   if (!isAxiosError(error)) return fallback
   switch (error.response?.status) {
     case 400: return 'Сервер отклонил параметры запроса.'
     case 401: return 'Сессия истекла. Войдите в профиль снова.'
-    case 404: return 'Отчёт не найден в вашем профиле.'
+    case 404: return notFoundFallback
     case 413: return 'Файл превышает лимит загрузки.'
     case 422: {
       const detail = error.response.data?.detail

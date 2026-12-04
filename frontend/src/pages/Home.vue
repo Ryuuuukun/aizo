@@ -7,6 +7,7 @@ import {
   DashboardSquare01Icon, Database01Icon, File01Icon, Folder01Icon, Shield01Icon, Upload01Icon, UserCircleIcon,
 } from '@hugeicons/core-free-icons'
 import TrafficChart, { type ChartPoint } from '@/components/TrafficChart.vue'
+import BaseBarChart from '@/components/charts/BaseBarChart.vue'
 import TopIpsChart from '@/components/TopIpsChart.vue'
 import LogEntries from '@/components/LogEntries.vue'
 import AutomationDialog from '@/components/AutomationDialog.vue'
@@ -126,7 +127,7 @@ watch([analysisId, reload], async ([id], _, onCleanup) => {
     const report = await getAnalysis(id, request.signal)
     if (!request.signal.aborted) source.value = report
   } catch (problem) {
-    if (!request.signal.aborted) reportError.value = apiError(problem, 'Не удалось открыть отчёт.')
+    if (!request.signal.aborted) reportError.value = apiError(problem, 'Не удалось открыть отчёт.', 'Отчёт не найден в вашем профиле.')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -224,17 +225,10 @@ const metrics = computed(() => [
   { label: 'Ошибки HTTP', value: percent.format(totals.value.requests ? errors.value / totals.value.requests : 0), note: `${number.format(errors.value)} ответов 4xx и 5xx`, icon: AlertCircleIcon, tone: 'amber' },
   { label: 'Объём ответов', value: formatBytes(totals.value.bytes), note: 'По полю размера в журнале', icon: Database01Icon, tone: 'teal' },
 ])
-const responses = computed(() => statusGroups.map((group, index) => ({ ...group, count: totals.value.statuses[index] ?? 0 })))
-const responseGradient = computed(() => {
-  if (!totals.value.requests) return '#e8ecf5'
-  let start = 0
-  const stops = responses.value.filter(group => group.count).map(group => {
-    const from = start
-    start += group.count / totals.value.requests * 100
-    return `${group.color} ${from}% ${Math.min(start, 100)}%`
-  })
-  return stops.length === 1 ? stops[0]!.split(' ')[0] : `conic-gradient(${stops.join(', ')})`
-})
+const responses = computed(() => statusGroups
+  .map((group, index) => ({ ...group, count: totals.value.statuses[index] ?? 0 }))
+  .filter(group => group.label !== '1xx' || group.count))
+const responseColor = (group: typeof responses.value[number]) => group.color
 </script>
 
 <template>
@@ -340,20 +334,16 @@ const responseGradient = computed(() => {
           </section>
 
           <div class="charts-grid">
-            <div class="traffic-stack">
-              <TrafficChart :points="points" />
-              <TopIpsChart />
-            </div>
+            <TrafficChart :points="points" />
             <section class="log-card response-card" aria-labelledby="response-heading">
               <div class="card-heading">
                 <div><h2 id="response-heading">Статусы ответов</h2><p>Распределение HTTP-кодов</p></div>
+                <span class="response-total"><strong>{{ number.format(totals.requests) }}</strong> ответов</span>
               </div>
               <div class="response-content">
-                <div class="response-donut" :style="{ background: responseGradient }" aria-hidden="true">
-                  <div class="donut-label"><strong>{{ number.format(totals.requests) }}</strong><span>ответов</span></div>
-                </div>
+                <BaseBarChart :data="responses" x-key="label" y-key="count" :get-color="responseColor" :height="158" embedded />
                 <ul class="response-legend">
-                  <li v-for="group in responses.filter(group => group.label !== '1xx' || group.count)" :key="group.label">
+                  <li v-for="group in responses" :key="group.label">
                     <i class="legend-dot" :style="{ background: group.color }"></i>
                     <span><strong>{{ group.label }}</strong> {{ group.description }}</span>
                     <b>{{ number.format(group.count) }}</b>
@@ -362,6 +352,7 @@ const responseGradient = computed(() => {
               </div>
             </section>
           </div>
+          <TopIpsChart :analysis-id="analysisId" :last-timestamp="source.last" :demo="isDemo" />
 
           <LogEntries :entries="visibleAlerts" :total="totals.alerts" :analysis-id="analysisId" view="recent" />
         </template>

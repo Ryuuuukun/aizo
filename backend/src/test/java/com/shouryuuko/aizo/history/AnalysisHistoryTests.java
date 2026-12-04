@@ -1,5 +1,8 @@
 package com.shouryuuko.aizo.history;
 
+import com.shouryuuko.aizo.dto.response.IpStatsResponse;
+import com.shouryuuko.aizo.dto.response.TopIpsResponse;
+import com.shouryuuko.aizo.ip.IpGeolocationService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpStatus;
@@ -11,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,6 +55,7 @@ class AnalysisHistoryTests {
         assertEquals(HttpStatus.NOT_FOUND, foreignId.getStatusCode());
         assertThrows(ResponseStatusException.class, () -> reopened.requests(otherUser, saved.id(), ALL, null, 0, 1));
         assertThrows(ResponseStatusException.class, () -> reopened.paths(otherUser, saved.id(), ALL, true, null, 10));
+        assertThrows(ResponseStatusException.class, () -> reopened.topIps(otherUser, saved.id(), ALL, 5, null));
     }
 
     @Test
@@ -73,6 +78,8 @@ class AnalysisHistoryTests {
         var fullPath = history.paths(OWNER, saved.id(), filter, false, "/shop", 10);
         assertEquals(1L, fullPath.total());
         assertEquals("/shop/cart", fullPath.items().getFirst().path());
+        assertEquals(List.of(new IpStatsResponse("192.0.2.3", 1L)),
+                history.topIps(OWNER, saved.id(), filter, 5, null).items());
     }
 
     @Test
@@ -87,7 +94,8 @@ class AnalysisHistoryTests {
     }
 
     private AnalysisHistory history() {
-        return new AnalysisHistory(JsonMapper.builder().build(), storage.toString());
+        return new AnalysisHistory(JsonMapper.builder().build(), storage.toString(),
+                new IpGeolocationService(storage.resolve("geoip").toString()));
     }
 
     private ImportSummary save(AnalysisHistory history, String name, String content) throws Exception {

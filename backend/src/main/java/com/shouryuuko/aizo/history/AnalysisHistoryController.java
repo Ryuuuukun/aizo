@@ -3,6 +3,7 @@ package com.shouryuuko.aizo.history;
 import com.shouryuuko.aizo.analysis.LogReport;
 import com.shouryuuko.aizo.analysis.LogAnalysisLimitException;
 import com.shouryuuko.aizo.analysis.PathTraffic;
+import com.shouryuuko.aizo.dto.response.TopIpsResponse;
 import com.shouryuuko.aizo.history.AnalysisHistory.Filters;
 import com.shouryuuko.aizo.security.CurrentUserProvider;
 import org.springframework.http.HttpStatus;
@@ -21,7 +22,9 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -70,6 +73,16 @@ public class AnalysisHistoryController {
                 directory, prefix, limit);
     }
 
+    @GetMapping("/{id}/top-ips")
+    public TopIpsResponse topIps(@PathVariable UUID id, @RequestParam(required = false) Long from,
+                                 @RequestParam(required = false) Long to,
+                                 @RequestParam(required = false) String countryCode,
+                                 @RequestParam(defaultValue = "5") int limit) throws IOException {
+        validatePage(0, limit, 100);
+        return history.topIps(currentUser.getCurrentKeycloakId(), id, new Filters(from, to, null, null), limit,
+                normalizeCountryCode(countryCode));
+    }
+
     @GetMapping("/{id}/requests")
     public AnalysisHistory.RequestPage requests(@PathVariable UUID id, @RequestParam(required = false) Long from,
                                                 @RequestParam(required = false) Long to, @RequestParam(required = false) String method,
@@ -92,5 +105,14 @@ public class AnalysisHistoryController {
         if (offset < 0 || limit < 1 || limit > maximum) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Недопустимый размер или номер страницы");
         }
+    }
+
+    private static String normalizeCountryCode(String value) {
+        if (value == null || value.isBlank()) return null;
+        String code = value.strip().toUpperCase(Locale.ROOT);
+        if (!Arrays.asList(Locale.getISOCountries()).contains(code)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Укажите допустимый код страны");
+        }
+        return code;
     }
 }

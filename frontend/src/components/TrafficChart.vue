@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import BaseLinearChart, { type Point } from './charts/BaseLinearChart.vue'
 
 export interface ChartPoint {
   label: string
@@ -10,6 +11,14 @@ export interface ChartPoint {
 
 const props = defineProps<{ points: ChartPoint[] }>()
 const mode = ref<'requests' | 'alerts'>('requests')
+const series = computed(() => [mode.value === 'requests'
+  ? { key: 'requests', label: 'HTTP-запросы', color: '#4e65ec' }
+  : { key: 'alerts', label: 'Подозрительные запросы', color: '#dc687d' }])
+const data = computed(() => props.points.map((point, index) => ({
+  x: index, label: point.label, detail: point.detail, [mode.value]: point[mode.value],
+})))
+const axisLabel = (point: Point) => String(point.label ?? '')
+const detailLabel = (point: Point) => String(point.detail ?? '')
 const plot = ref<HTMLDivElement>()
 const canvas = ref<HTMLCanvasElement>()
 const hovered = ref<number | null>(null)
@@ -129,34 +138,14 @@ watch([values, hovered], draw, { flush: 'post' })
       </div>
     </div>
 
-    <div class="traffic-chart">
-      <div class="chart-y-labels" aria-hidden="true">
-        <span v-for="tick in ticks" :key="tick">{{ compact.format(tick) }}</span>
-      </div>
-      <div
-        ref="plot" class="chart-plot" tabindex="0"
-        :aria-label="`График. ${mode === 'requests' ? 'Запросы' : 'Угрозы'}. Используйте стрелки для просмотра значений.`"
-        @pointermove="move" @pointerleave="hovered = null"
-        @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @blur="hovered = null"
-      >
-        <div class="chart-grid" aria-hidden="true"><span v-for="tick in ticks" :key="tick"></span></div>
-        <canvas ref="canvas" aria-hidden="true"></canvas>
-        <p v-if="!points.length" class="plot-empty">За этот период записей нет</p>
-        <div
-          v-if="hoveredPoint && hovered !== null" class="chart-tooltip" role="status"
-          :style="{ left: `${Math.min(89, Math.max(11, position(hovered)))}%` }"
-        >
-          <span>{{ hoveredPoint.detail }}</span>
-          <strong>{{ format.format(hoveredPoint[mode]) }}</strong>
-        </div>
-      </div>
-      <div class="chart-x-labels" aria-hidden="true">
-        <span v-for="index in labelIndices" :key="index" :style="{ left: `${position(index)}%` }">{{ points[index]?.label }}</span>
-      </div>
-    </div>
+    <BaseLinearChart
+      class="traffic-chart" :data="data" :series="series" from-zero
+      :format-x="axisLabel" :format-tooltip-x="detailLabel" :aria-label="series[0]?.label"
+      x-label="" y-label=""
+    />
 
     <div class="chart-footer">
-      <span><i class="legend-dot" :style="{ backgroundColor: color }"></i>{{ mode === 'requests' ? 'HTTP-запросы' : 'Подозрительные запросы' }}</span>
+      <span><i class="legend-dot" :style="{ backgroundColor: series[0]?.color }"></i>{{ series[0]?.label }}</span>
       <span>Время UTC</span>
     </div>
   </section>

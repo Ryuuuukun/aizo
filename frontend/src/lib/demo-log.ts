@@ -78,6 +78,16 @@ export function demoReport() {
   return (demo ??= createDemo()).report
 }
 
+export function demoTopIps(from: number, to: number, limit: number) {
+  const counts = new Map<string, number>()
+  for (const { ip, time } of (demo ??= createDemo()).entries) {
+    if (time >= from && time <= to) counts.set(ip, (counts.get(ip) ?? 0) + 1)
+  }
+
+  return [...counts].sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
+    .slice(0, limit).map(([ip, count]) => ({ ip, count }))
+}
+
 export function demoPaths(filters: PathFilters): PathTraffic {
   const counts = new Map<string, number>()
   let total = 0
