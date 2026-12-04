@@ -1,5 +1,6 @@
 package com.shouryuuko.aizo.services;
 
+import com.shouryuuko.aizo.dto.response.IpStatsResponse;
 import com.shouryuuko.aizo.entity.RequestLog;
 import com.shouryuuko.aizo.repository.ResponseRepository;
 import lombok.RequiredArgsConstructor;
@@ -11,6 +12,7 @@ import nl.basjes.parse.core.exceptions.InvalidDissectorException;
 import nl.basjes.parse.core.exceptions.MissingDissectorsException;
 import nl.basjes.parse.httpdlog.HttpdLoglineParser;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.BufferedReader;
 import java.io.FileNotFoundException;
@@ -38,6 +40,7 @@ public class ResponseService {
     private final ResponseRepository responseRepository;
     private final Parser<LogRecordTarget> parser = new HttpdLoglineParser<>(LogRecordTarget.class, LOG_FORMAT);
 
+    @Transactional
     public void writeLogs() throws IOException {
         InputStream resource = getClass().getResourceAsStream("/access.log");
         if (resource == null) {
@@ -68,6 +71,12 @@ public class ResponseService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public List<IpStatsResponse> getTopIps(LocalDateTime startDate, LocalDateTime endDate, Integer limit) {
+        int pageSize = (limit != null && limit > 0) ? limit : 5;
+        return responseRepository.findTopIps(startDate, endDate, pageSize);
+    }
+
     private RequestLog parseLogLine(String line, int lineNumber) throws IOException {
         try {
             LogRecordTarget target = new LogRecordTarget();
@@ -96,6 +105,8 @@ public class ResponseService {
         private String params;
         private String response;
         private String rawSize;
+        private String protocol;
+        private String protocolVersion;
 
         @Field("IP:connection.client.host")
         public void setIp(String ip) { this.ip = ip; }
@@ -124,12 +135,8 @@ public class ResponseService {
         @Field("HTTP.PROTOCOL:request.firstline.protocol")
         public void setProtocol(String protocol) { this.protocol = protocol; }
 
-        private String protocol;
-
         @Field("HTTP.PROTOCOL.VERSION:request.firstline.protocol.version")
         public void setProtocolVersion(String protocolVersion) { this.protocolVersion = protocolVersion; }
-
-        private String protocolVersion;
 
         @Field("HTTP.STATUS:request.status.last")
         public void setResponse(String response) { this.response = response; }
