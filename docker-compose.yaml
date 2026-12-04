@@ -1,39 +1,70 @@
 services:
+    nginx:
+        image: nginx:alpine
+        container_name: nginx
+        ports:
+            - "80:80"
+        volumes:
+            - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+        depends_on:
+            - frontend
+            - backend
+            - keycloak
+        networks:
+            - aizo-network
+        restart: unless-stopped
+
+    frontend:
+        build: ./frontend
+        container_name: frontend
+        working_dir: /app
+        volumes:
+            - ./frontend:/app
+            - aizo-frontend:/app/node_modules
+        expose:
+            - "5173"
+        networks:
+            - aizo-network
+
     backend:
         build: ./backend
         container_name: backend
         volumes:
             - ./backend/src:/app/src
-            - maven_cache:/root/.m2
-
-    frontend:
-        build:
-            context: .
-            dockerfile: frontend/Dockerfile
-        container_name: frontend
-        ports:
-            - "80:80"
-        depends_on:
-            - backend
-            - keycloak
+            - aizo-backend:/root/.m2
+        expose:
+            - "8080"
+        networks:
+            - aizo-network
 
     keycloak:
         image: keycloak/keycloak:26.7
         container_name: keycloak
-        command: start-dev --import-realm
+        command:
+            - start-dev
+            - --import-realm
         environment:
             KC_BOOTSTRAP_ADMIN_USERNAME: admin
             KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-            KC_HOSTNAME: "http://localhost/auth"
+
+            KC_HTTP_ENABLED: "true"
             KC_HTTP_RELATIVE_PATH: "/auth"
             KC_PROXY_HEADERS: "xforwarded"
-            KC_HTTP_ENABLED: "true"
-            KC_HOSTNAME_STRICT: "false"
-            KC_HOSTNAME_STRICT_HTTPS: "false"
+            KC_HOSTNAME: "http://localhost/auth"
         volumes:
-            - ./keycloak:/opt/keycloak/data/import/:ro
-            - keycloak_data:/opt/keycloak/data
+            - aizo-keycloak:/opt/keycloak/data
+            - ./keycloak/aizo-realm.json:/opt/keycloak/data/import/aizo-realm.json:ro
+        expose:
+            - "8080"
+        networks:
+            - aizo-network
+        restart: unless-stopped
+
+networks:
+    aizo-network:
+        driver: bridge
 
 volumes:
-    maven_cache:
-    keycloak_data:
+    aizo-backend:
+    aizo-frontend:
+    aizo-keycloak:
