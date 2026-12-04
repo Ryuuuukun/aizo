@@ -24,6 +24,9 @@ const router = createRouter({
 });
 
 router.beforeEach(async to => {
+    const roles = to.meta.roles as string[] | undefined;
+    if (!to.meta.requiresAuth && !roles?.length) return true;
+
     const auth = useAuthStore();
 
     await auth.init();
@@ -33,7 +36,6 @@ router.beforeEach(async to => {
         return false;
     }
 
-    const roles = to.meta.roles as string[] | undefined;
     if (roles?.length) {
         const hasRole = roles.some(role => auth.hasRealmRole(role));
         if (!hasRole) {
