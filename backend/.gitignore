@@ -33,4 +33,4 @@ build/
 .vscode/
 
 
-resources/access.log
+src/main/resources/access.log
