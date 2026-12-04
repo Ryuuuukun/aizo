@@ -3,6 +3,9 @@ package com.shouryuuko.aizo.history;
 import com.shouryuuko.aizo.analysis.LogAnalyzer;
 import com.shouryuuko.aizo.analysis.LogReport;
 import com.shouryuuko.aizo.analysis.PathTraffic;
+import com.shouryuuko.aizo.dto.response.IpStatsResponse;
+import com.shouryuuko.aizo.dto.response.TopIpsResponse;
+import com.shouryuuko.aizo.ip.IpGeolocationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,11 +35,14 @@ public class AnalysisHistory {
     private static final String ACCESS_LOG = "access.log";
     private final Path directory;
     private final ObjectMapper json;
+    private final IpGeolocationService geolocation;
     private final LogAnalyzer analyzer = new LogAnalyzer();
 
-    public AnalysisHistory(ObjectMapper json, @Value("${aizo.history.directory}") String directory) {
+    public AnalysisHistory(ObjectMapper json, @Value("${aizo.history.directory}") String directory,
+                           IpGeolocationService geolocation) {
         this.directory = Path.of(directory).toAbsolutePath().normalize();
         this.json = json;
+        this.geolocation = geolocation;
     }
 
     public ImportSummary save(UUID owner, String originalName, long size, InputStream input) throws IOException {
@@ -97,6 +103,12 @@ public class AnalysisHistory {
         try (var input = Files.newInputStream(importDirectory(owner, id).resolve(ACCESS_LOG))) {
             return analyzer.paths(input, filters.from(), filters.to(), directory, prefix,
                     filters.method(), filters.statusClass(), limit);
+        }
+    }
+
+    public TopIpsResponse topIps(UUID owner, UUID id, Filters filters, int limit, String countryCode) throws IOException {
+        try (var input = Files.newInputStream(importDirectory(owner, id).resolve(ACCESS_LOG))) {
+            return analyzer.topIps(input, filters.from(), filters.to(), limit, countryCode, geolocation::country);
         }
     }
 

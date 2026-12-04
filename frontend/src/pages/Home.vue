@@ -78,7 +78,7 @@ watch([analysisId, reload], async ([id], _, onCleanup) => {
     const report = await getAnalysis(id, request.signal)
     if (!request.signal.aborted) source.value = report
   } catch (problem) {
-    if (!request.signal.aborted) reportError.value = apiError(problem, 'Не удалось открыть отчёт.')
+    if (!request.signal.aborted) reportError.value = apiError(problem, 'Не удалось открыть отчёт.', 'Отчёт не найден в вашем профиле.')
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
@@ -290,7 +290,7 @@ const responseColor = (group: typeof responses.value[number]) => group.color
               </div>
             </section>
           </div>
-          <TopIpsChart :demo="isDemo" />
+          <TopIpsChart :analysis-id="analysisId" :last-timestamp="source.last" :demo="isDemo" />
 
           <LogEntries :entries="visibleAlerts" :total="totals.alerts" :analysis-id="analysisId" view="recent" />
         </template>

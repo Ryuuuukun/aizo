@@ -1,5 +1,9 @@
 package com.shouryuuko.aizo.analysis;
 
+import com.shouryuuko.aizo.dto.response.IpStatsResponse;
+import com.shouryuuko.aizo.dto.response.TopIpsResponse;
+import com.shouryuuko.aizo.ip.IpCountry;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
@@ -10,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class LogAnalyzer {
@@ -70,6 +75,72 @@ public final class LogAnalyzer {
             return true;
         });
         return traffic.report(limit);
+    }
+
+    public List<IpStatsResponse> topIps(InputStream input, Long from, Long to, int limit) throws IOException {
+        return topIps(input, from, to, limit, null, ip -> null).items();
+    }
+
+    public TopIpsResponse topIps(InputStream input, Long from, Long to, int limit, String countryCode,
+                                 Function<String, IpCountry> countryLookup) throws IOException {
+        if (from != null && to != null && from >= to) throw new IllegalArgumentException("Invalid time range");
+        if (limit < 1) throw new IllegalArgumentException("Invalid IP limit");
+
+        long start = from == null ? Long.MIN_VALUE : from;
+        long end = to == null ? Long.MAX_VALUE : to;
+        var counts = new HashMap<String, IpCount>();
+        var countries = new HashMap<String, CountryCount>();
+        new AccessLogReader().read(input, request -> {
+            if (request.time() < start || request.time() >= end) return true;
+            IpCount ipCount = counts.get(request.ip());
+            if (ipCount == null) {
+                IpCountry country = countryLookup.apply(request.ip());
+                ipCount = new IpCount(country);
+                counts.put(request.ip(), ipCount);
+                if (country != null) {
+                    countries.computeIfAbsent(country.countryCode(), ignored -> new CountryCount(country))
+                            .ipCount++;
+                }
+            }
+            ipCount.count++;
+            return true;
+        });
+
+        var items = counts.entrySet().stream()
+                .filter(entry -> countryCode == null || countryCode.equals(entry.getValue().countryCode()))
+                .sorted(Comparator.<Map.Entry<String, IpCount>>comparingLong(entry -> entry.getValue().count)
+                        .reversed().thenComparing(Map.Entry::getKey))
+                .limit(limit)
+                .map(entry -> new IpStatsResponse(entry.getKey(), entry.getValue().count))
+                .toList();
+        var countryItems = countries.values().stream()
+                .map(value -> new TopIpsResponse.Country(value.country.countryCode(), value.country.country(), value.ipCount))
+                .sorted(Comparator.comparing(TopIpsResponse.Country::country)
+                        .thenComparing(TopIpsResponse.Country::countryCode))
+                .toList();
+        return new TopIpsResponse(items, countryItems);
+    }
+
+    private static final class IpCount {
+        private final IpCountry country;
+        private long count;
+
+        private IpCount(IpCountry country) {
+            this.country = country;
+        }
+
+        private String countryCode() {
+            return country == null ? null : country.countryCode();
+        }
+    }
+
+    private static final class CountryCount {
+        private final IpCountry country;
+        private long ipCount;
+
+        private CountryCount(IpCountry country) {
+            this.country = country;
+        }
     }
 
     private static String normalizePrefix(String prefix) {

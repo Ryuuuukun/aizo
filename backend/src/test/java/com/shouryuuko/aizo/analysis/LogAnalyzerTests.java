@@ -1,5 +1,8 @@
 package com.shouryuuko.aizo.analysis;
 
+import com.shouryuuko.aizo.dto.response.IpStatsResponse;
+import com.shouryuuko.aizo.dto.response.TopIpsResponse;
+import com.shouryuuko.aizo.ip.IpCountry;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -106,6 +109,62 @@ class LogAnalyzerTests {
 
         var ranked = analyzer.paths(input(raw), null, null, true, null, null, null, 2);
         assertEquals(new PathTraffic(5, 3, List.of(new PathTraffic.Item("/api", 3), new PathTraffic.Item("/", 1))), ranked);
+    }
+
+    @Test
+    void ranksTopIpsFromFullLogAndAppliesExclusiveTimeRange() throws Exception {
+        String raw = String.join("\n",
+                row("192.0.2.1", "GET", "/first", 200, 0),
+                row("192.0.2.2", "GET", "/second", 200, 1),
+                row("192.0.2.1", "GET", "/third", 200, 2),
+                row("192.0.2.3", "GET", "/fourth", 200, 3));
+        long start = Instant.parse("2026-01-29T10:49:01Z").toEpochMilli();
+        long end = Instant.parse("2026-01-29T10:49:03Z").toEpochMilli();
+
+        assertEquals(List.of(
+                new IpStatsResponse("192.0.2.1", 1L),
+                new IpStatsResponse("192.0.2.2", 1L)),
+                analyzer.topIps(input(raw), start, end, 5));
+        assertEquals(List.of(new IpStatsResponse("192.0.2.1", 2L)),
+                analyzer.topIps(input(raw), null, null, 1));
+
+        String longLog = String.join("\n", IntStream.range(0, 2_010)
+                .mapToObj(index -> row(index < 2_005 ? "192.0.2.1" : "192.0.2.2", "GET", "/asset", 200, 0))
+                .toList());
+        assertEquals(List.of(new IpStatsResponse("192.0.2.1", 2_005L)),
+                analyzer.topIps(input(longLog), null, null, 1));
+    }
+
+    @Test
+    void filtersTopIpsByCountryAndReturnsAvailableCountries() throws Exception {
+        String raw = String.join("\n",
+                row("192.0.2.1", "GET", "/first", 200, 0),
+                row("192.0.2.2", "GET", "/second", 200, 1),
+                row("192.0.2.1", "GET", "/third", 200, 2),
+                row("192.0.2.3", "GET", "/fourth", 200, 3));
+        var stats = analyzer.topIps(input(raw), null, null, 5, "CA", ip -> switch (ip) {
+            case "192.0.2.1" -> new IpCountry("US", "США");
+            case "192.0.2.2" -> new IpCountry("CA", "Канада");
+            default -> null;
+        });
+
+        assertEquals(List.of(new IpStatsResponse("192.0.2.2", 1L)), stats.items());
+        assertEquals(List.of(
+                new TopIpsResponse.Country("CA", "Канада", 1),
+                new TopIpsResponse.Country("US", "США", 1)), stats.countries());
+    }
+
+    @Test
+    void supportsMoreThanTwoHundredThousandDistinctIps() throws Exception {
+        int addressCount = 200_001;
+        var raw = new StringBuilder(addressCount * 90);
+        for (int index = 0; index < addressCount; index++) {
+            String ip = "10." + ((index >> 16) & 255) + "." + ((index >> 8) & 255) + "." + (index & 255);
+            raw.append(row(ip, "GET", "/asset", 200, 0)).append('\n');
+        }
+
+        assertEquals(List.of(new IpStatsResponse("10.0.0.0", 1L)),
+                analyzer.topIps(input(raw.toString()), null, null, 1));
     }
 
     @Test
