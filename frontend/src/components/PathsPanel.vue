@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Folder01Icon } from '@hugeicons/core-free-icons'
 import { apiError, getPaths, type PathFilters, type PathTraffic } from '@/api/analyses.ts'
@@ -19,6 +19,7 @@ const result = shallowRef<PathTraffic>()
 const pending = ref(false)
 const error = ref('')
 const number = new Intl.NumberFormat('ru-RU')
+const maxCount = computed(() => Math.max(1, ...(result.value?.items.map(item => item.count) ?? [])))
 let query: AbortController | undefined
 
 async function load() {
@@ -140,7 +141,7 @@ onUnmounted(() => query?.abort())
             <b>{{ number.format(row.count) }}</b>
           </div>
           <div class="path-bar-track" aria-hidden="true">
-            <span :style="{ width: (100 * row.count / max) + '%' }"></span>
+            <span :style="{ width: (100 * row.count / maxCount) + '%' }"></span>
           </div>
         </li>
       </ol>
