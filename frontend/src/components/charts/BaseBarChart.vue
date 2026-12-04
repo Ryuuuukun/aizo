@@ -6,15 +6,19 @@ import { GroupedBar, Axis } from '@unovis/ts'
 
 const props = withDefaults(
   defineProps<{
-    title: string
+    title?: string
     data: T[]
     xKey: keyof T & string
     yKey: keyof T & string
     color?: string
+    getColor?: (item: T) => string
+    height?: number
+    embedded?: boolean
     getLink?: (item: T) => string
   }>(),
   {
     color: '#3b82f6',
+    height: 320,
   }
 )
 
@@ -29,7 +33,15 @@ const y = (d: T) => {
   return Number.isFinite(n) ? n : 0
 }
 
-const formatTick = (i: number) => String(props.data[i]?.[props.xKey] ?? '')
+const formatTick = (i: number | Date) => String(props.data[Number(i)]?.[props.xKey] ?? '')
+const barColor = (item: T) => props.getColor?.(item) ?? props.color
+const ticks = computed(() => props.data.map(x))
+const compact = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 })
+const number = new Intl.NumberFormat('ru-RU')
+const integerTicks = computed(() => {
+  const max = Math.max(1, ...props.data.map(y))
+  return max <= 5 ? Array.from({ length: max + 1 }, (_, index) => index) : undefined
+})
 
 const navigateToItem = (item?: T) => {
   if (item && props.getLink) {
@@ -75,7 +87,7 @@ const tooltipTriggers = {
     return `
       <div class="px-3 py-1.5 text-xs bg-popover text-popover-foreground border rounded-md shadow-md">
         <div class="font-semibold">${escapeHtml(d[props.xKey])}</div>
-        <div>Количество: <span class="font-medium">${escapeHtml(d[props.yKey])}</span></div>
+        <div>Количество: <span class="font-medium">${number.format(y(d))}</span></div>
         ${hint}
       </div>
     `
@@ -84,34 +96,42 @@ const tooltipTriggers = {
 </script>
 
 <template>
-  <div class="w-full p-5 border rounded-xl bg-card text-card-foreground shadow-sm">
-    <h3 class="text-lg font-semibold leading-none tracking-tight mb-4">
+  <div class="min-w-0 w-full" :class="{ 'p-5 border rounded-xl bg-card text-card-foreground shadow-sm': !embedded }">
+    <h3 v-if="title" class="text-lg font-semibold leading-none tracking-tight mb-4">
       {{ title }}
     </h3>
 
     <div
-      class="h-[320px] w-full"
+      class="w-full"
       :class="{ 'is-clickable': isClickable }"
     >
-      <VisXYContainer :data="data">
+      <VisXYContainer
+        :data="data" :height="height" :prevent-empty-domain="true"
+        :margin="{ left: 4, right: 10, top: 7, bottom: 4 }"
+      >
         <VisGroupedBar
           :x="x"
           :y="y"
-          :color="color"
+          :color="barColor"
           :rounded-corners="4"
+          :group-max-width="38"
+          :bar-min-height="0"
           :events="barEvents"
         />
 
         <VisAxis
           type="x"
-          :num-ticks="Math.max(1, data.length)"
+          :tick-values="ticks"
           :tick-format="formatTick"
+          :grid-line="false" :tick-line="false"
           :events="xAxisEvents"
         />
 
         <VisAxis
           type="y"
-          label="Количество"
+          :label="embedded ? '' : 'Количество'"
+          :num-ticks="3" :tick-values="integerTicks" :domain-line="false" :tick-line="false"
+          :tick-format="(value: number | Date) => compact.format(Number(value))"
         />
 
         <VisTooltip :triggers="tooltipTriggers" />

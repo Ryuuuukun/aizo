@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Activity01Icon, AlertCircleIcon, ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import BaseHorizontalBarChart from './charts/BaseHorizontalBarChart.vue'
+import { demoReport, demoTopIps } from '@/lib/demo-log.ts'
 
 export interface IpStatsResponse {
   ip: string
@@ -12,6 +14,7 @@ type PeriodPreset = 'all' | '24h' | '7d' | '30d' | 'custom'
 
 const props = withDefaults(defineProps<{
   apiBase?: string
+  demo?: boolean
 }>(), {
   apiBase: import.meta.env.VITE_API_URL ?? '',
 })
@@ -30,7 +33,6 @@ let debounceTimer: ReturnType<typeof setTimeout> | undefined
 const format = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
 
-const maxCount = computed(() => Math.max(1, ...items.value.map(item => item.count)))
 const totalCount = computed(() => items.value.reduce((sum, item) => sum + item.count, 0))
 
 function toLocalIso(value: Date): string {
@@ -43,12 +45,11 @@ function normalizeDateTime(value: string): string {
   return value.length === 16 ? `${value}:00` : value
 }
 
-function buildParams(): URLSearchParams {
+function buildParams(now: Date): URLSearchParams {
   const params = new URLSearchParams()
   const safeLimit = Number.isFinite(limit.value) && limit.value > 0 ? Math.min(100, Math.floor(limit.value)) : 5
   params.set('limit', String(safeLimit))
 
-  const now = new Date()
   if (period.value === '24h') {
     params.set('startDate', toLocalIso(new Date(now.getTime() - 24 * 60 * 60 * 1000)))
     params.set('endDate', toLocalIso(now))
@@ -70,21 +71,31 @@ function buildParams(): URLSearchParams {
 
 async function fetchTopIps() {
   abortController?.abort()
+  const params = buildParams(props.demo ? new Date(demoReport().last) : new Date())
+  error.value = ''
+  if (props.demo) {
+    abortController = undefined
+    const start = params.get('startDate')
+    const end = params.get('endDate')
+    items.value = demoTopIps(start ? Date.parse(start) : -Infinity, end ? Date.parse(end) + 999 : Infinity, Number(params.get('limit')))
+    loading.value = false
+    return
+  }
   const controller = new AbortController()
   abortController = controller
 
   loading.value = true
-  error.value = ''
 
   try {
-    const response = await fetch(`${props.apiBase}/api/logs/top-ips?${buildParams()}`, {
+    const response = await fetch(`${props.apiBase}/api/logs/top-ips?${params}`, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     })
     if (!response.ok) {
       throw new Error(`Ошибка сервера (${response.status})`)
     }
-    items.value = (await response.json()) as IpStatsResponse[]
+    const stats = (await response.json()) as IpStatsResponse[]
+    if (!controller.signal.aborted) items.value = stats
   } catch (err) {
     if ((err as Error).name === 'AbortError') return
     error.value = err instanceof Error ? err.message : 'Не удалось загрузить статистику IP'
@@ -95,11 +106,7 @@ async function fetchTopIps() {
   }
 }
 
-function barWidth(count: number): string {
-  return `${Math.max(3, Math.round((count / maxCount.value) * 1000) / 10)}%`
-}
-
-watch([period, customStart, customEnd, limit], () => {
+watch([period, customStart, customEnd, limit, () => props.demo], () => {
   clearTimeout(debounceTimer)
   debounceTimer = setTimeout(fetchTopIps, 250)
 })
@@ -164,21 +171,15 @@ onUnmounted(() => {
     <p v-else-if="loading && !items.length" class="top-ips-empty">Загрузка статистики по IP-адресам…</p>
     <p v-else-if="!items.length" class="top-ips-empty">За выбранный период записей в базе нет</p>
 
-    <ul v-else class="ip-bars" :class="{ 'is-loading': loading }">
-      <li v-for="(item, index) in items" :key="item.ip" class="ip-bar-row">
-        <div class="ip-bar-head">
-          <span class="ip-rank">{{ index + 1 }}</span>
-          <code class="entry-ip">{{ item.ip }}</code>
-          <span class="ip-count">
-            <b>{{ format.format(item.count) }}</b>
-            <small v-if="totalCount > 0">({{ percent.format(item.count / totalCount) }})</small>
-          </span>
-        </div>
-        <div class="ip-bar-track" aria-hidden="true">
-          <div class="ip-bar-fill" :style="{ width: barWidth(item.count) }"></div>
-        </div>
-      </li>
-    </ul>
+    <BaseHorizontalBarChart
+      v-else class="ip-bars" :class="{ 'is-loading': loading }" :data="items"
+      x-key="ip" y-key="count" color="#546ce3" labels-below aria-label="Распределение запросов по IP"
+    >
+      <template #value="{ item }">
+        {{ format.format(item.count) }}
+        <small v-if="totalCount > 0" class="ip-share">({{ percent.format(item.count / totalCount) }})</small>
+      </template>
+    </BaseHorizontalBarChart>
 
     <div class="chart-footer">
       <span><i class="legend-dot" style="background-color: var(--dash-blue)"></i>Показано адресов: {{ items.length }}</span>

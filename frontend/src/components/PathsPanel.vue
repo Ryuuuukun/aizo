@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { onUnmounted, ref, shallowRef, watch } from 'vue'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import { Folder01Icon } from '@hugeicons/core-free-icons'
 import { apiError, getPaths, type PathFilters, type PathTraffic } from '@/api/analyses.ts'
 import { demoPaths } from '@/lib/demo-log.ts'
 import { statusGroups } from '@/lib/log-analysis.ts'
+import BaseHorizontalBarChart from './charts/BaseHorizontalBarChart.vue'
 
 const props = defineProps<{ analysisId?: string; from: number; to: number }>()
 const mode = ref<'directory' | 'path'>('directory')
@@ -18,7 +19,6 @@ const result = shallowRef<PathTraffic>()
 const pending = ref(false)
 const error = ref('')
 const number = new Intl.NumberFormat('ru-RU')
-const max = computed(() => result.value?.items[0]?.count || 1)
 let query: AbortController | undefined
 
 async function load() {
@@ -129,17 +129,10 @@ onUnmounted(() => query?.abort())
         <strong>{{ number.format(result.total) }} запросов</strong>
         <span>{{ number.format(result.items.length) }} из {{ number.format(result.distinct) }} групп</span>
       </div>
-      <ol class="path-chart" aria-label="Распределение запросов по путям">
-        <li v-for="row in result.items" :key="row.path">
-          <div class="path-bar-row">
-            <div class="path-bar-track" aria-hidden="true">
-              <span :style="{ width: (100 * row.count / max) + '%' }"></span>
-            </div>
-            <b>{{ number.format(row.count) }}</b>
-          </div>
-          <code>{{ row.path }}</code>
-        </li>
-      </ol>
+      <BaseHorizontalBarChart
+        :data="result.items" x-key="path" y-key="count" color="#546ce3" labels-below
+        aria-label="Распределение запросов по путям"
+      />
     </template>
     <div v-else class="entries-empty"><HugeiconsIcon :icon="Folder01Icon" :size="24" /><strong>По этим фильтрам запросов нет</strong></div>
   </section>
