@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ContextMenuCheckboxItemEmits, ContextMenuCheckboxItemProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { Tick02Icon } from '@hugeicons/vue'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -30,7 +31,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
       <ContextMenuItemIndicator>
         <slot name="indicator-icon">
-          <Tick02Icon class="size-4" />
+          <HugeiconsIcon :icon="Tick02Icon" class="size-4" />
         </slot>
       </ContextMenuItemIndicator>
     </span>
