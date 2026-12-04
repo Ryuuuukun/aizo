@@ -11,6 +11,7 @@
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/vue": "^1.0.8",
+    "@lucide/vue": "^1.87.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-table": "^9.3.1",
     "@vee-validate/zod": "^4.15.1",

@@ -19,6 +19,14 @@ const router = createRouter({
             meta: {
                 requiresAuth: true,
             }
+        },
+        {
+            path: '/dashboard',
+            name: 'Dashboard',
+            component: () => import('@/pages/Dashboard.vue'),
+            meta: {
+                requiresAuth: true,
+            }
         }
     ]
 });
