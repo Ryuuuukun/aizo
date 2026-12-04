@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { DropdownMenuSubTriggerProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { ArrowRight01Icon } from '@hugeicons/vue'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -26,6 +27,6 @@ const forwardedProps = useForwardProps(delegatedProps)
     )"
   >
     <slot />
-    <ArrowRight01Icon class="ml-auto size-4" />
+    <HugeiconsIcon :icon="ArrowRight01Icon" class="ml-auto size-4" />
   </DropdownMenuSubTrigger>
 </template>

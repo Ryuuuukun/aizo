@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ContextMenuSubTriggerProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { ArrowRight01Icon } from '@hugeicons/vue'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -27,6 +28,6 @@ const forwardedProps = useForwardProps(delegatedProps)
     )"
   >
     <slot />
-    <ArrowRight01Icon class="ml-auto" />
+    <HugeiconsIcon :icon="ArrowRight01Icon" class="ml-auto" />
   </ContextMenuSubTrigger>
 </template>
