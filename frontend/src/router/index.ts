@@ -25,13 +25,15 @@ const router = createRouter({
 
 router.beforeEach(async to => {
     const roles = to.meta.roles as string[] | undefined;
-    if (!to.meta.requiresAuth && !roles?.length) return true;
+    const privateAnalysis = to.name === 'Home' && (typeof to.query.analysis === 'string' || to.query.upload === '1');
+    const requiresAuth = to.meta.requiresAuth || privateAnalysis;
+    if (!requiresAuth && !roles?.length) return true;
 
     const auth = useAuthStore();
 
     await auth.init();
 
-    if (to.meta.requiresAuth && !auth.authenticated) {
+    if (requiresAuth && !auth.authenticated) {
         await auth.login(to.fullPath);
         return false;
     }
