@@ -9,7 +9,7 @@ export const useAuthStore = defineStore('auth', () => {
     let initPromise: Promise<boolean> | null = null
 
     const user = computed(() => {
-        if (!keycloak.tokenParsed) return null
+        if (!authenticated.value || !keycloak.tokenParsed) return null
 
         return {
             id: keycloak.tokenParsed.sub,
@@ -23,7 +23,6 @@ export const useAuthStore = defineStore('auth', () => {
         if (initPromise) return initPromise
 
         initPromise = keycloak.init({
-            onLoad: 'check-sso',
             pkceMethod: 'S256',
             checkLoginIframe: false
         }).then(result => {

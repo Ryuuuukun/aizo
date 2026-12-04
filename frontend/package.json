@@ -13,6 +13,8 @@
     "@hugeicons/vue": "^1.0.8",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-table": "^9.3.1",
+    "@unovis/ts": "^1.8.1",
+    "@unovis/vue": "^1.8.1",
     "@vee-validate/zod": "^4.15.1",
     "@vueuse/core": "^15.1.0",
     "axios": "^1.22.0",
