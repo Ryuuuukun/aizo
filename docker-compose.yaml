@@ -32,6 +32,7 @@ services:
         volumes:
             - ./backend/src:/app/src
             - aizo-backend:/root/.m2
+            - aizo-analyses:/app/data/analyses
         expose:
             - "8080"
         networks:
@@ -66,5 +67,6 @@ networks:
 
 volumes:
     aizo-backend:
+    aizo-analyses:
     aizo-frontend:
     aizo-keycloak:

@@ -1,40 +1,53 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { HugeiconsIcon } from '@hugeicons/vue'
 import {
   Activity01Icon, AlertCircleIcon, ArrowDown01Icon, ArrowRight01Icon, Calendar03Icon,
-  DashboardSquare01Icon, Database01Icon, File01Icon, Shield01Icon, Upload01Icon, UserCircleIcon,
+  DashboardSquare01Icon, Database01Icon, File01Icon, Folder01Icon, Shield01Icon, Upload01Icon, UserCircleIcon,
 } from '@hugeicons/core-free-icons'
 import TrafficChart, { type ChartPoint } from '@/components/TrafficChart.vue'
 import TopIpsChart from '@/components/TopIpsChart.vue'
 import LogEntries from '@/components/LogEntries.vue'
+import AutomationDialog from '@/components/AutomationDialog.vue'
+import PathsPanel from '@/components/PathsPanel.vue'
+import { apiError, getAnalysis, uploadAnalysis } from '@/api/analyses.ts'
 import { demoReport } from '@/lib/demo-log.ts'
-import { addCounters, DAY, emptyCounters, HOUR, statusGroups, threatTypes, type LogReport, type ScanMessage } from '@/lib/log-analysis.ts'
+import { addCounters, DAY, emptyCounters, HOUR, statusGroups, threatTypes, type LogReport } from '@/lib/log-analysis.ts'
+import { useAuthStore } from '@/store/auth.ts'
 import './dashboard.css'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const tabs = [
   { key: 'overview', label: 'Обзор', icon: DashboardSquare01Icon },
   { key: 'threats', label: 'Угрозы', icon: Shield01Icon },
   { key: 'logs', label: 'Журнал', icon: File01Icon },
+  { key: 'paths', label: 'Пути', icon: Folder01Icon },
 ] as const
-const view = computed(() => route.query.view === 'logs' || route.query.view === 'threats' ? route.query.view : 'overview')
+const view = computed(() => tabs.find(tab => tab.key === route.query.view)?.key ?? 'overview')
 const activeTab = computed(() => tabs.find(tab => tab.key === view.value) ?? tabs[0])
 const headings = {
   overview: { title: 'Обзор логов', description: 'HTTP-трафик, ответы сервера и подозрительные запросы.' },
-  threats: { title: 'Обнаруженные угрозы', description: 'Совпадения с правилами в адресах HTTP-запросов.' },
+  threats: { title: 'Обнаруженные угрозы', description: 'Сигнатуры запросов и аномалии трафика по источникам.' },
   logs: { title: 'Журнал доступа', description: 'HTTP-запросы, статусы ответов и данные об источниках.' },
+  paths: { title: 'Трафик по путям', description: 'Сравните нагрузку на каталоги и отдельные ресурсы веб-сервера.' },
 }
 
+const analysisId = computed(() => typeof route.query.analysis === 'string' ? route.query.analysis : undefined)
 const source = shallowRef<LogReport>(demoReport())
-const isDemo = ref(true)
+const isDemo = computed(() => !analysisId.value)
 const period = ref('all')
 const picker = ref<HTMLInputElement>()
 const importing = ref('')
 const progress = ref(0)
 const error = ref('')
-let worker: Worker | undefined
+const reportError = ref('')
+const loading = ref(false)
+const reload = ref(0)
+const automation = ref<InstanceType<typeof AutomationDialog>>()
+let upload: AbortController | undefined
 
 const number = new Intl.NumberFormat('ru-RU')
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
@@ -50,51 +63,66 @@ function formatBytes(bytes: number) {
   return `${number.format(bytes)} Б`
 }
 
-function stopImport() {
-  worker?.terminate()
-  worker = undefined
-  importing.value = ''
+watch([analysisId, reload], async ([id], _, onCleanup) => {
+  period.value = 'all'
+  reportError.value = ''
+  loading.value = !!id
+  if (!id) {
+    source.value = demoReport()
+    return
+  }
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  try {
+    const report = await getAnalysis(id, request.signal)
+    if (!request.signal.aborted) source.value = report
+  } catch (problem) {
+    if (!request.signal.aborted) reportError.value = apiError(problem, 'Не удалось открыть отчёт.')
+  } finally {
+    if (!request.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
+
+async function chooseFile() {
+  if (auth.authenticated) {
+    picker.value?.click()
+    return
+  }
+  error.value = ''
+  try {
+    await auth.login(router.resolve({ name: 'Home', query: { ...route.query, upload: '1' } }).fullPath)
+  } catch {
+    error.value = 'Не удалось открыть вход в Keycloak. Проверьте запуск приложения через Docker Compose.'
+  }
 }
 
-function importFile(event: Event) {
+async function importFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file) return
+  if (!file || importing.value) return
   input.value = ''
-  stopImport()
   error.value = ''
   progress.value = 0
   importing.value = file.name
+  const request = new AbortController()
+  upload = request
   try {
-    const scan = new Worker(new URL('../lib/log.worker.ts', import.meta.url), { type: 'module' })
-    worker = scan
-    scan.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
-      if (worker !== scan) return
-      if (data.kind === 'progress') {
-        progress.value = data.percent
-        return
-      }
-      if (data.kind === 'error') {
-        error.value = data.message
-      } else {
-        source.value = data.report
-        isDemo.value = false
-        period.value = 'all'
-      }
-      stopImport()
+    const imported = await uploadAnalysis(file, value => { progress.value = value }, request.signal)
+    await router.replace({ name: 'Home', query: { analysis: imported.id } })
+  } catch (problem) {
+    if (!request.signal.aborted) error.value = apiError(problem, 'Не удалось импортировать журнал.')
+  } finally {
+    if (upload === request) {
+      importing.value = ''
+      upload = undefined
     }
-    scan.onerror = () => {
-      if (worker !== scan) return
-      error.value = 'Обработчик журнала остановился. Попробуйте выбрать файл ещё раз.'
-      stopImport()
-    }
-    scan.postMessage(file)
-  } catch {
-    error.value = 'Не удалось запустить анализ файла в браузере.'
-    stopImport()
   }
 }
-onUnmounted(stopImport)
+onUnmounted(() => upload?.abort())
+
+function tabQuery(tab: typeof view.value) {
+  return { analysis: analysisId.value, view: tab === 'overview' ? undefined : tab }
+}
 
 const end = computed(() => Math.floor(source.value.last / HOUR) * HOUR + HOUR)
 const start = computed(() => {
@@ -163,7 +191,7 @@ const responseGradient = computed(() => {
 <template>
   <div class="log-workspace">
     <aside class="log-sidebar">
-      <RouterLink class="aizo-brand" :to="{ name: 'Home' }" aria-label="Aizo — на обзор">
+      <RouterLink class="aizo-brand" :to="{ name: 'Home', query: tabQuery('overview') }" aria-label="Aizo — на обзор">
         <span class="brand-mark"><HugeiconsIcon :icon="Activity01Icon" :size="23" :stroke-width="2.1" /></span>
         <span class="brand-copy"><strong>aizo<span>.</span></strong><small>LOG ANALYTICS</small></span>
       </RouterLink>
@@ -172,7 +200,7 @@ const responseGradient = computed(() => {
       <nav class="log-nav" aria-label="Аналитика">
         <RouterLink
           v-for="tab in tabs" :key="tab.key" class="nav-link" :class="{ 'is-current': view === tab.key }"
-          :to="{ name: 'Home', query: tab.key === 'overview' ? {} : { view: tab.key } }"
+          :to="{ name: 'Home', query: tabQuery(tab.key) }"
           :aria-current-value="view === tab.key ? 'page' : 'false'"
         >
           <HugeiconsIcon :icon="tab.icon" :size="20" />
@@ -182,8 +210,8 @@ const responseGradient = computed(() => {
       </nav>
 
       <div class="sidebar-bottom">
-        <div class="source-panel">
-          <div class="source-panel-heading"><i></i>{{ isDemo ? 'Демо-режим' : 'Локальный источник' }}</div>
+        <div v-if="!loading && !reportError" class="source-panel">
+          <div class="source-panel-heading"><i></i>{{ isDemo ? 'Демо-режим' : 'Сохранённый отчёт' }}</div>
           <div class="source-file" :title="source.name"><HugeiconsIcon :icon="File01Icon" :size="16" /><span>{{ source.name }}</span></div>
           <p>{{ isDemo ? 'Пример журнала доступа' : formatBytes(source.size) }}</p>
         </div>
@@ -198,7 +226,7 @@ const responseGradient = computed(() => {
     <div class="workspace-main">
       <header class="workspace-header">
         <div class="breadcrumbs"><span>Аналитика</span><span class="breadcrumb-slash">/</span><strong>{{ activeTab.label }}</strong></div>
-        <span class="local-status"><HugeiconsIcon :icon="Shield01Icon" :size="15" /> {{ isDemo ? 'Демо-данные' : 'Анализ в браузере' }}</span>
+        <span class="local-status"><HugeiconsIcon :icon="Shield01Icon" :size="15" /> {{ isDemo ? 'Демо-данные' : 'Серверный анализ' }}</span>
       </header>
 
       <main class="dashboard-content">
@@ -207,17 +235,23 @@ const responseGradient = computed(() => {
             <h1>{{ headings[view].title }}</h1>
             <p>{{ headings[view].description }}</p>
           </div>
-          <button type="button" class="primary-button" :disabled="!!importing" @click="picker?.click()"><HugeiconsIcon :icon="Upload01Icon" :size="19" /> Импортировать лог</button>
+          <button type="button" class="primary-button" :disabled="!!importing" @click="chooseFile"><HugeiconsIcon :icon="Upload01Icon" :size="19" /> Импортировать лог</button>
           <input ref="picker" type="file" accept=".log,.txt,text/plain" hidden @change="importFile" />
         </div>
 
         <div v-if="importing" class="import-status" role="status">
-          <span>Анализ <strong>{{ importing }}</strong> · {{ progress }}%</span>
-          <progress :value="progress" max="100" aria-label="Ход анализа"></progress>
-          <button class="secondary-button" type="button" @click="stopImport">Отменить</button>
+          <span>{{ progress < 100 ? 'Загрузка' : 'Анализ на сервере' }} <strong>{{ importing }}</strong><template v-if="progress < 100"> · {{ progress }}%</template></span>
+          <progress :value="progress < 100 ? progress : undefined" max="100" aria-label="Ход импорта"></progress>
         </div>
         <p v-if="error" class="import-error" role="alert"><HugeiconsIcon :icon="AlertCircleIcon" :size="18" />{{ error }}</p>
+        <p v-if="route.query.upload === '1' && !importing && !error" class="import-status" role="status">Выберите журнал. Сервер сохранит отчёт в вашем профиле.</p>
 
+        <div v-if="loading" class="log-card entries-empty" role="status">Открываем отчёт…</div>
+        <div v-else-if="reportError" class="import-error" role="alert">
+          {{ reportError }} <button type="button" class="secondary-button" @click="reload++">Повторить</button>
+        </div>
+
+        <template v-else>
         <div class="dashboard-toolbar">
           <span class="range-label"><HugeiconsIcon :icon="Calendar03Icon" :size="17" /> {{ dateRange }}</span>
           <label class="filter-select period-select">
@@ -267,8 +301,10 @@ const responseGradient = computed(() => {
             </section>
           </div>
 
-          <LogEntries :entries="visibleAlerts" :total="totals.alerts" view="recent" />
+          <LogEntries :entries="visibleAlerts" :total="totals.alerts" :analysis-id="analysisId" view="recent" />
         </template>
+
+        <PathsPanel v-else-if="view === 'paths'" :analysis-id="analysisId" :from="start" :to="end" />
 
         <template v-else>
           <section v-if="view === 'threats'" class="threat-grid" aria-label="Сигналы по типам">
@@ -277,14 +313,21 @@ const responseGradient = computed(() => {
               <div><h2>{{ threat.label }}</h2><strong>{{ number.format(totals.threats[key as keyof typeof threatTypes]) }}</strong></div>
             </article>
           </section>
-          <LogEntries v-if="view === 'threats'" key="threats" :entries="visibleAlerts" :total="totals.alerts" view="threats" />
-          <LogEntries v-else key="logs" :entries="visibleRequests" :total="totals.requests" view="logs" />
+          <div v-if="view === 'threats'" class="log-card automation-callout">
+            <span class="metric-icon" data-tone="blue"><HugeiconsIcon :icon="Activity01Icon" :size="19" /></span>
+            <div><h2>Активность, похожая на ИИ-агента</h2><p>Повторяемость запросов, короткие интервалы и регулярность по источникам.</p></div>
+            <button type="button" class="secondary-button" @click="automation?.open()">Открыть анализ <HugeiconsIcon :icon="ArrowRight01Icon" :size="16" /></button>
+          </div>
+          <LogEntries v-if="view === 'threats'" key="threats" :entries="visibleAlerts" :total="totals.alerts" :analysis-id="analysisId" view="threats" />
+          <LogEntries v-else key="logs" :entries="visibleRequests" :total="totals.requests" :analysis-id="analysisId" :from="period === 'all' ? undefined : start" :to="period === 'all' ? undefined : end" view="logs" />
         </template>
 
         <footer class="dashboard-footer">
           <span>{{ isDemo ? 'Демонстрационные данные' : source.name }}</span>
           <span v-if="source.skipped">Пропущено строк неподдерживаемого формата · {{ number.format(source.skipped) }}</span>
         </footer>
+        <AutomationDialog v-if="view === 'threats'" ref="automation" :entries="visibleAlerts" :total="totals.threats.automation" :demo="isDemo" />
+        </template>
       </main>
     </div>
   </div>
