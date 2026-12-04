@@ -7,6 +7,7 @@ import {
   DashboardSquare01Icon, Database01Icon, File01Icon, Folder01Icon, Shield01Icon, Upload01Icon, UserCircleIcon,
 } from '@hugeicons/core-free-icons'
 import TrafficChart, { type ChartPoint } from '@/components/TrafficChart.vue'
+import TopIpsChart from '@/components/TopIpsChart.vue'
 import LogEntries from '@/components/LogEntries.vue'
 import AutomationDialog from '@/components/AutomationDialog.vue'
 import PathsPanel from '@/components/PathsPanel.vue'
@@ -277,7 +278,10 @@ const responseGradient = computed(() => {
           </section>
 
           <div class="charts-grid">
-            <TrafficChart :points="points" />
+            <div class="traffic-stack">
+              <TrafficChart :points="points" />
+              <TopIpsChart />
+            </div>
             <section class="log-card response-card" aria-labelledby="response-heading">
               <div class="card-heading">
                 <div><h2 id="response-heading">Статусы ответов</h2><p>Распределение HTTP-кодов</p></div>
