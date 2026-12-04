@@ -160,6 +160,15 @@
 .metric-value { display: block; margin-top: 8px; font-size: clamp(21px, 2.45vw, 32px); line-height: 1.15; letter-spacing: -.06em; font-weight: 720; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .metric-card p { margin-top: 5px; font-size: 11px; color: var(--dash-muted); }
 .charts-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(270px, 1fr); gap: 15px; }
+.dynamic-dashboard, .dynamic-charts-grid { display: grid; gap: 15px; min-width: 0; }
+.dynamic-live-card { display: grid; gap: 18px; padding: 17px 19px 14px; }
+.dynamic-live-card > :last-child { width: 100%; min-width: 0; }
+.dynamic-live-card [data-slot="chart"] { height: 320px; min-height: 0; aspect-ratio: auto; }
+.dynamic-controls { display: flex; align-items: center; gap: 8px; }
+.dynamic-controls .filter-select { min-height: 36px; border: 1px solid #dfe5f1; border-radius: 8px; }
+.dynamic-controls select { min-height: 34px; font-size: 12px; }
+.dynamic-charts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dynamic-empty { padding: 16px; color: var(--dash-muted); }
 .card-heading { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
 .card-heading h2 { font-size: 16px; font-weight: 720; letter-spacing: -.025em; }
 .card-heading p { margin-top: 3px; color: var(--dash-muted); font-size: 12px; }
@@ -181,12 +190,17 @@
   font-weight: 600;
 }
 .limit-field input {
-  width: 38px;
+  width: 44px;
   background: none;
   color: var(--dash-ink);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+.date-input input {
+  background: none;
+  color: var(--dash-ink);
+  font-size: 12px;
 }
 .top-ips-range { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .date-input input { background: none; color: var(--dash-ink); font-size: 12px; }
@@ -399,6 +413,10 @@
   .metric-card { padding: 11px; }
   .metric-card p { font-size: 10px; }
   .charts-grid { grid-template-columns: 1fr; gap: 12px; }
+  .dynamic-charts-grid { grid-template-columns: 1fr; gap: 12px; }
+  .dynamic-live-card { padding: 13px; }
+  .dynamic-live-card > .card-heading { flex-wrap: wrap; }
+  .dynamic-controls { flex-wrap: wrap; }
   .traffic-stack { gap: 12px; }
   .response-content { grid-template-columns: auto minmax(0, 1fr); gap: 13px; }
   .response-donut { width: 105px; }

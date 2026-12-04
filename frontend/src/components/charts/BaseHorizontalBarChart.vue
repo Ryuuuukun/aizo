@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { VisXYContainer, VisGroupedBar, VisAxis, VisTooltip } from '@unovis/vue'
 import { GroupedBar, Axis } from '@unovis/ts'
-import { ChartContainer } from '@/components/ui/chart'
 
 const props = withDefaults(
   defineProps<{

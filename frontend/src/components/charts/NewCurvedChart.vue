@@ -19,27 +19,31 @@ export interface Point {
   [key: string]: unknown
 }
 
-type FetchPoint = () => Point | Point[] | Promise<Point | Point[]>
+export interface TimedEvent {
+  t: number
+  [key: string]: number
+}
 
 const props = withDefaults(defineProps<{
   title: string
   series: Series[]
+  /** Отсортированные по полю t (мс) события для подсчёта в интервалах */
+  events: TimedEvent[]
+  /** Начальная дата/время окна (timestamp в мс) */
+  startTime: number
   xLabel?: string
   yLabel?: string
-  data?: Point[]
-  fetchPoint?: FetchPoint
-  interval?: number
+  yDomain?: [number, number]
   paused?: boolean
-  /** Длина окна в единицах X (по умолчанию 60) */
+  /** Длина окна в секундах (по умолчанию 60) */
   windowSize?: number
-  /** На сколько интервалов разбито окно (по умолчанию 12) */
+  /** Количество интервалов в окне (по умолчанию 12) */
   bins?: number
-  /** Скорость окна в долях ширины интервала за один тик (по умолчанию 1) */
+  /** Скорость прокрутки: секунд данных за 1 секунду реального времени */
   speed?: number
 }>(), {
-  xLabel: 'Время',
-  yLabel: 'Количество',
-  interval: 1000,
+  xLabel: 'Время (UTC)',
+  yLabel: 'Запросы',
   paused: false,
   windowSize: 60,
   bins: 12,
@@ -47,62 +51,79 @@ const props = withDefaults(defineProps<{
 })
 
 const buffer = ref<Point[]>([])
-const rawPoints = ref<Point[]>([])
-const now = ref(0)
-let timer: number | undefined
-let fetching = false
-let destroyed = false
-
 const imperativePaused = ref(false)
+const currentEndMs = ref(0)
 
-const isLive = computed(() => typeof props.fetchPoint === 'function')
+let rafId: number | undefined
+let lastFrameTime: number | undefined
+
 const isPaused = computed(() => props.paused || imperativePaused.value)
-
-const safeInterval = computed(() => Math.max(50, props.interval))
 const safeWindow = computed(() => Math.max(1, props.windowSize))
 const safeBins = computed(() => Math.max(1, Math.floor(props.bins)))
-const safeBinWidth = computed(() => safeWindow.value / safeBins.value)
-const safeSpeedCoeff = computed(() => Math.max(0, props.speed))
-const effectiveSpeed = computed(() => safeSpeedCoeff.value * safeBinWidth.value)
+const binWidthMs = computed(() => (safeWindow.value * 1000) / safeBins.value)
+const safeSpeed = computed(() => Math.max(0, props.speed))
 
-const normalizePoint = (p: Point, defaultX: number): Point =>
-  Number.isFinite(p.x) ? { ...p } : { ...p, x: defaultX }
-
-const recomputeBins = () => {
-  const W = safeWindow.value
-  const bw = safeBinWidth.value
-  const startTime = now.value - W
-  const firstK = Math.floor(startTime / bw)
-  const lastK = Math.floor(now.value / bw)
-
-  if (lastK < firstK) {
-    buffer.value = []
-    return
+const xDomain = computed<[number, number]>(() => [0, safeWindow.value])
+const computedYDomain = computed<[number, number]>(() => {
+  if (props.yDomain) return props.yDomain
+  let maxVal = 5
+  for (const p of buffer.value) {
+    for (const s of props.series) {
+      const v = Number(p[s.key] ?? 0)
+      if (v > maxVal) maxVal = v
+    }
   }
+  return [0, Math.ceil(maxVal * 1.15)]
+})
 
-  const pts = rawPoints.value
+function lowerBound(events: TimedEvent[], targetMs: number): number {
+  let lo = 0
+  let hi = events.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (events[mid]!.t < targetMs) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function recomputeBins() {
+  const windowMs = safeWindow.value * 1000
+  const bw = binWidthMs.value
+  const windowStartMs = currentEndMs.value - windowMs
+
+  // +1 интервал слева и справа, чтобы линия плавно уходила за левый край и появлялась справа
+  const firstK = Math.floor(windowStartMs / bw) - 1
+  const lastK = Math.ceil(currentEndMs.value / bw)
+
+  const events = props.events
+  const series = props.series
   const result: Point[] = []
+
+  let idx = lowerBound(events, firstK * bw)
 
   for (let k = firstK; k <= lastK; k++) {
     const binStart = k * bw
     const binEnd = (k + 1) * bw
-    const lo = Math.max(binStart, startTime)
-    const hi = Math.min(binEnd, now.value)
+    const binCenter = binStart + bw / 2
+    const screenX = (binCenter - windowStartMs) / 1000
 
-    const inBin = pts.filter(p => {
-      const px = p.x as number
-      return px >= lo && px < hi
-    })
+    const point: Point = { x: screenX, t: binCenter }
+    for (const s of series) {
+      point[s.key] = 0
+    }
 
-    const screenX = binStart + bw / 2 - startTime
-    const point: Point = { x: screenX, t: binStart + bw / 2 }
-
-    for (const s of props.series) {
-      let count = 0
-      for (const p of inBin) {
-        if (Number.isFinite(Number(p[s.key]))) count++
+    while (idx < events.length && events[idx]!.t < binEnd) {
+      const ev = events[idx]!
+      if (ev.t >= binStart) {
+        for (const s of series) {
+          const val = ev[s.key]
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            point[s.key] = (point[s.key] as number) + val
+          }
+        }
       }
-      point[s.key] = count
+      idx++
     }
 
     result.push(point)
@@ -111,78 +132,57 @@ const recomputeBins = () => {
   buffer.value = result
 }
 
-const syncControlled = () => {
-  if (!props.data || isLive.value) return
-  rawPoints.value = props.data.map(p => normalizePoint(p, 0))
-  const maxX = rawPoints.value.reduce((m, p) => Math.max(m, p.x as number), 0)
-  now.value = maxX
+function resetToStart() {
+  currentEndMs.value = props.startTime + safeWindow.value * 1000
+  lastFrameTime = undefined
   recomputeBins()
 }
 
-watch(() => props.data, () => syncControlled(), { immediate: true, deep: true })
-watch(isLive, (live) => { if (!live) syncControlled() })
-watch([safeWindow, safeBins], () => {
-  if (rawPoints.value.length) recomputeBins()
-})
+function loop(frameTime: number) {
+  if (isPaused.value) {
+    lastFrameTime = undefined
+    return
+  }
 
-const tick = async () => {
-  if (!props.fetchPoint || isPaused.value || fetching || destroyed) return
-  fetching = true
-  try {
-    now.value += effectiveSpeed.value
-    const result = await props.fetchPoint()
-    if (isPaused.value || destroyed) return
-    const arr = Array.isArray(result) ? result : [result]
-    const newPts = arr.map(p => normalizePoint(p, now.value))
-    rawPoints.value = [...rawPoints.value, ...newPts]
-    const cutoff = now.value - safeWindow.value - safeBinWidth.value * 2
-    rawPoints.value = rawPoints.value.filter(p => (p.x as number) >= cutoff)
+  if (lastFrameTime !== undefined) {
+    const dtSec = Math.min(0.1, (frameTime - lastFrameTime) / 1000)
+    currentEndMs.value += dtSec * safeSpeed.value * 1000
     recomputeBins()
-  } catch (err) {
-    console.error('[LineChart] fetchPoint error:', err)
-  } finally {
-    fetching = false
+  }
+
+  lastFrameTime = frameTime
+  rafId = window.requestAnimationFrame(loop)
+}
+
+function startLoop() {
+  stopLoop()
+  if (!isPaused.value) {
+    lastFrameTime = undefined
+    rafId = window.requestAnimationFrame(loop)
   }
 }
 
-const startTimer = () => {
-  stopTimer()
-  if (isLive.value && !isPaused.value) {
-    timer = window.setInterval(tick, safeInterval.value)
+function stopLoop() {
+  if (rafId !== undefined) {
+    window.cancelAnimationFrame(rafId)
+    rafId = undefined
   }
+  lastFrameTime = undefined
 }
 
-const stopTimer = () => {
-  if (timer !== undefined) {
-    window.clearInterval(timer)
-    timer = undefined
-  }
-}
-
-watch([() => props.fetchPoint, () => props.interval], () => {
-  if (isLive.value && !isPaused.value) startTimer()
-})
-
+watch(() => props.startTime, resetToStart)
+watch([safeWindow, safeBins, () => props.events], recomputeBins)
 watch(isPaused, (paused) => {
-  if (paused) stopTimer()
-  else startTimer()
+  if (paused) stopLoop()
+  else startLoop()
 })
 
 onMounted(() => {
-  destroyed = false
-  if (isLive.value) {
-    if (now.value === 0) now.value = safeWindow.value
-    if (!isPaused.value) {
-      tick()
-      startTimer()
-    }
-  }
+  resetToStart()
+  if (!isPaused.value) startLoop()
 })
 
-onUnmounted(() => {
-  destroyed = true
-  stopTimer()
-})
+onUnmounted(stopLoop)
 
 const fallbackColors = [
   'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)',
@@ -212,39 +212,30 @@ const yAccessor = (key: string) => (d: Point) => {
   return Number.isFinite(n) ? n : 0
 }
 
+const timeFormatter = new Intl.DateTimeFormat('ru-RU', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'UTC',
+})
+
 const tickFormatX = (v: number) => {
-  const absoluteX = now.value - safeWindow.value + v
-  if (absoluteX > 1e12) {
-    return new Date(absoluteX).toLocaleTimeString('ru-RU', {
-      minute: '2-digit',
-      second: '2-digit',
-    })
-  }
-  return String(Math.round(absoluteX))
+  const windowStartMs = currentEndMs.value - safeWindow.value * 1000
+  const absoluteMs = windowStartMs + v * 1000
+  if (!Number.isFinite(absoluteMs)) return ''
+  return timeFormatter.format(absoluteMs)
 }
 
 defineExpose({
   pause: () => {
     imperativePaused.value = true
-    stopTimer()
+    stopLoop()
   },
   resume: () => {
     imperativePaused.value = false
-    startTimer()
+    startLoop()
   },
-  reset: () => {
-    buffer.value = []
-    rawPoints.value = []
-    now.value = safeWindow.value
-  },
-  push: (point: Point) => {
-    const p = normalizePoint(point, now.value)
-    const px = p.x as number
-    if (px < now.value - safeWindow.value || px > now.value) return
-    rawPoints.value = [...rawPoints.value, p]
-    recomputeBins()
-  },
-  getData: () => rawPoints.value.slice(),
+  reset: resetToStart,
   getBins: () => buffer.value.slice(),
 })
 </script>
@@ -257,11 +248,16 @@ defineExpose({
 
     <ChartContainer
       :config="chartConfig"
-      class="min-h-[200px] w-full"
+      class="min-h-[240px] w-full"
       role="img"
       :aria-label="`График: ${title}`"
     >
-      <VisXYContainer :data="buffer">
+      <VisXYContainer
+        :data="buffer"
+        :x-domain="xDomain"
+        :y-domain="computedYDomain"
+        :duration="0"
+      >
         <VisLine
           v-for="s in series"
           :key="s.key"
@@ -269,6 +265,7 @@ defineExpose({
           :y="yAccessor(s.key)"
           :color="chartConfig[s.key].color"
           :curve-type="CurveType.Linear"
+          :duration="0"
         />
 
         <VisAxis
@@ -276,9 +273,10 @@ defineExpose({
           :label="xLabel"
           :tick-format="tickFormatX"
           :num-ticks="6"
+          :duration="0"
         />
 
-        <VisAxis type="y" :label="yLabel" />
+        <VisAxis type="y" :label="yLabel" :duration="0" />
 
         <ChartCrosshair :template="tooltipTemplate" />
         <ChartTooltip :template="tooltipTemplate" />

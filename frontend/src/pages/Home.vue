@@ -8,6 +8,10 @@ import {
 } from '@hugeicons/core-free-icons'
 import TrafficChart, { type ChartPoint } from '@/components/TrafficChart.vue'
 import TopIpsChart from '@/components/TopIpsChart.vue'
+import NewCurvedChart, { type Series as DynamicSeries, type TimedEvent } from '@/components/charts/NewCurvedChart.vue'
+import BaseLinearChart, { type Point as LinearPoint } from '@/components/charts/BaseLinearChart.vue'
+import BaseHorizontalBarChart from '@/components/charts/BaseHorizontalBarChart.vue'
+import BaseBarChart from '@/components/charts/BaseBarChart.vue'
 import LogEntries from '@/components/LogEntries.vue'
 import AutomationDialog from '@/components/AutomationDialog.vue'
 import PathsPanel from '@/components/PathsPanel.vue'
@@ -22,6 +26,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const tabs = [
   { key: 'overview', label: 'Обзор', icon: DashboardSquare01Icon },
+  { key: 'dynamics', label: 'Динамика', icon: Activity01Icon },
   { key: 'threats', label: 'Угрозы', icon: Shield01Icon },
   { key: 'logs', label: 'Журнал', icon: File01Icon },
   { key: 'paths', label: 'Пути', icon: Folder01Icon },
@@ -30,6 +35,7 @@ const view = computed(() => tabs.find(tab => tab.key === route.query.view)?.key 
 const activeTab = computed(() => tabs.find(tab => tab.key === view.value) ?? tabs[0])
 const headings = {
   overview: { title: 'Обзор логов', description: 'HTTP-трафик, ответы сервера и подозрительные запросы.' },
+  dynamics: { title: 'Динамика трафика', description: 'Скользящее окно запросов и распределение активности во времени.' },
   threats: { title: 'Обнаруженные угрозы', description: 'Сигнатуры запросов и аномалии трафика по источникам.' },
   logs: { title: 'Журнал доступа', description: 'HTTP-запросы, статусы ответов и данные об источниках.' },
   paths: { title: 'Трафик по путям', description: 'Сравните нагрузку на каталоги и отдельные ресурсы веб-сервера.' },
@@ -39,6 +45,14 @@ const analysisId = computed(() => typeof route.query.analysis === 'string' ? rou
 const source = shallowRef<LogReport>(demoReport())
 const isDemo = computed(() => !analysisId.value)
 const period = ref('all')
+
+const dynamicWindow = ref(60)
+const dynamicBins = ref(12)
+const dynamicSpeed = ref(1)
+const dynamicPaused = ref(false)
+const dynamicStartInput = ref('')
+const dynamicChart = ref<InstanceType<typeof NewCurvedChart>>()
+
 const picker = ref<HTMLInputElement>()
 const importing = ref('')
 const progress = ref(0)
@@ -167,6 +181,57 @@ const points = computed<ChartPoint[]>(() => {
   }
   return series
 })
+
+function toUtcInputValue(timestampMs: number): string {
+  return new Date(timestampMs).toISOString().slice(0, 19)
+}
+
+watch([source, period], () => {
+  dynamicStartInput.value = toUtcInputValue(Math.max(start.value, source.value.first))
+}, { immediate: true })
+
+const dynamicStartMs = computed(() => {
+  if (dynamicStartInput.value) {
+    const normalized = dynamicStartInput.value.length === 16
+      ? `${dynamicStartInput.value}:00Z`
+      : `${dynamicStartInput.value}Z`
+    const parsed = Date.parse(normalized)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return Math.max(start.value, source.value.first)
+})
+
+const dynamicEvents = computed<TimedEvent[]>(() => {
+  const list: TimedEvent[] = []
+  for (const req of source.value.requests) {
+    list.push({ t: req.time, requests: 1, alerts: 0 })
+  }
+  for (const alert of source.value.alerts) {
+    list.push({ t: alert.time, requests: 0, alerts: 1 })
+  }
+  list.sort((a, b) => a.t - b.t)
+  return list
+})
+
+const dynamicBuckets = computed(() => buckets.value.filter(bucket => bucket.time < end.value))
+const dynamicSeries: DynamicSeries[] = [
+  { key: 'requests', label: 'Запросы', color: '#4058df' },
+  { key: 'alerts', label: 'Подозрительные', color: '#dc687d' },
+]
+const linearPoints = computed<LinearPoint[]>(() => dynamicBuckets.value.slice(-30).map((bucket, index) => ({
+  x: index,
+  t: bucket.time,
+  requests: bucket.requests,
+  alerts: bucket.alerts,
+})))
+const intervalBars = computed(() => points.value.slice(-12).map(point => ({
+  label: point.label,
+  requests: point.requests,
+})))
+const statusBars = computed(() => statusGroups.map((group, index) => ({
+  label: group.label,
+  count: totals.value.statuses[index] ?? 0,
+})))
 
 const errors = computed(() => (totals.value.statuses[2] ?? 0) + (totals.value.statuses[3] ?? 0))
 const metrics = computed(() => [
@@ -303,6 +368,109 @@ const responseGradient = computed(() => {
 
           <LogEntries :entries="visibleAlerts" :total="totals.alerts" :analysis-id="analysisId" view="recent" />
         </template>
+
+        <section v-else-if="view === 'dynamics'" class="dynamic-dashboard" aria-label="Графики динамики">
+          <div class="log-card dynamic-live-card">
+            <div class="card-heading">
+              <div>
+                <h2>Скользящее окно</h2>
+                <p>Шаг интервала: {{ (dynamicWindow / Math.max(1, dynamicBins)).toFixed(1) }} сек</p>
+              </div>
+              <div class="dynamic-controls">
+                <label class="date-input" title="Начальная дата и время (UTC)">
+                  <span>Старт</span>
+                  <input
+                    v-model="dynamicStartInput"
+                    type="datetime-local"
+                    step="1"
+                    aria-label="Начальная дата и время"
+                  />
+                </label>
+
+                <label class="filter-select" title="Длина окна">
+                  <select v-model.number="dynamicWindow" aria-label="Длина скользящего окна">
+                    <option :value="15">15 секунд</option>
+                    <option :value="30">30 секунд</option>
+                    <option :value="60">60 секунд</option>
+                    <option :value="120">2 минуты</option>
+                    <option :value="300">5 минут</option>
+                  </select>
+                  <HugeiconsIcon :icon="ArrowDown01Icon" :size="14" />
+                </label>
+
+                <label class="limit-field" title="Количество интервалов">
+                  <span>Интервалов</span>
+                  <input
+                    v-model.number="dynamicBins"
+                    type="number"
+                    min="2"
+                    max="120"
+                    aria-label="Количество интервалов"
+                  />
+                </label>
+
+                <label class="filter-select" title="Скорость прокрутки">
+                  <select v-model.number="dynamicSpeed" aria-label="Скорость прокрутки">
+                    <option :value="0.5">0,5×</option>
+                    <option :value="1">1×</option>
+                    <option :value="2">2×</option>
+                    <option :value="5">5×</option>
+                    <option :value="10">10×</option>
+                    <option :value="60">60×</option>
+                  </select>
+                  <HugeiconsIcon :icon="ArrowDown01Icon" :size="14" />
+                </label>
+
+                <button type="button" class="secondary-button" @click="dynamicPaused = !dynamicPaused">
+                  {{ dynamicPaused ? 'Продолжить' : 'Пауза' }}
+                </button>
+                <button type="button" class="secondary-button" @click="dynamicChart?.reset()">
+                  Сначала
+                </button>
+              </div>
+            </div>
+
+            <NewCurvedChart
+              ref="dynamicChart"
+              title="Запросы и подозрительная активность"
+              :series="dynamicSeries"
+              :events="dynamicEvents"
+              :start-time="dynamicStartMs"
+              :window-size="dynamicWindow"
+              :bins="dynamicBins"
+              :speed="dynamicSpeed"
+              :paused="dynamicPaused"
+              x-label="Время (UTC)"
+              y-label="Запросы за интервал"
+            />
+          </div>
+
+          <p v-if="!dynamicBuckets.length" class="log-card dynamic-empty" role="status">В выбранном периоде нет данных для построения графиков.</p>
+          <div v-else class="dynamic-charts-grid">
+            <BaseLinearChart
+              title="История запросов и угроз"
+              :series="dynamicSeries"
+              :data="linearPoints"
+              x-label="Время UTC"
+              y-label="Количество"
+              :max-points="30"
+            />
+            <BaseBarChart
+              title="Запросы по интервалам"
+              :data="intervalBars"
+              x-key="label"
+              y-key="requests"
+              color="#4058df"
+            />
+            <BaseHorizontalBarChart
+              title="HTTP-статусы"
+              :data="statusBars"
+              x-key="label"
+              y-key="count"
+              color="#6677e8"
+            />
+          </div>
+        </section>
 
         <PathsPanel v-else-if="view === 'paths'" :analysis-id="analysisId" :from="start" :to="end" />
 

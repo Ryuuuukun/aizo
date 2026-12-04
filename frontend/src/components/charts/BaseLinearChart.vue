@@ -149,11 +149,20 @@ const yAccessor = (key: string) => (d: Point) => {
 }
 
 const tickFormatX = (v: number) => {
-  const point = buffer.value.find(d => d.x === v)
-  if (point?.t) {
-    return new Date(point.t).toLocaleTimeString('ru-RU', {
+  const point = buffer.value.reduce<Point | undefined>((nearest, current) => {
+    if (typeof current.x !== 'number' || !Number.isFinite(current.x)) return nearest
+    if (!nearest || typeof nearest.x !== 'number' || Math.abs(current.x - v) < Math.abs(nearest.x - v)) {
+      return current
+    }
+    return nearest
+  }, undefined)
+  if (typeof point?.t === 'number' && Number.isFinite(point.t)) {
+    return new Date(point.t).toLocaleString('ru-RU', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
+      timeZone: 'UTC',
     })
   }
   return String(v)
