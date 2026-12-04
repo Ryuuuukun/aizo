@@ -31,7 +31,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
       <DropdownMenuItemIndicator>
         <slot name="indicator-icon">
-          <CircleIcon class="size-2 fill-current" />
+          <HugeiconsIcon :icon="CircleIcon" class="size-2 fill-current" />
         </slot>
       </DropdownMenuItemIndicator>
     </span>

@@ -26,6 +26,6 @@ const forwardedProps = useForwardProps(delegatedProps)
     )"
   >
     <slot />
-    <ArrowRight01Icon class="ml-auto size-4" />
+    <HugeiconsIcon :icon="ArrowRight01Icon" class="ml-auto size-4" />
   </DropdownMenuSubTrigger>
 </template>

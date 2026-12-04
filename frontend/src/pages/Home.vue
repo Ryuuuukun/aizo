@@ -1,24 +1,287 @@
 <script setup lang="ts">
-import {onMounted, ref} from "vue";
-import {usePlay} from "@/composable/play.ts";
+import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
+import { HugeiconsIcon } from '@hugeicons/vue'
+import {
+  Activity01Icon, AlertCircleIcon, ArrowDown01Icon, ArrowRight01Icon, Calendar03Icon,
+  DashboardSquare01Icon, Database01Icon, File01Icon, Shield01Icon, Upload01Icon, UserCircleIcon,
+} from '@hugeicons/core-free-icons'
+import TrafficChart, { type ChartPoint } from '@/components/TrafficChart.vue'
+import LogEntries from '@/components/LogEntries.vue'
+import { demoReport } from '@/lib/demo-log.ts'
+import { addCounters, DAY, emptyCounters, HOUR, statusGroups, threatTypes, type LogReport, type ScanMessage } from '@/lib/log-analysis.ts'
+import './dashboard.css'
 
-const canvas = ref<HTMLCanvasElement | null>(null);
-const context = ref<CanvasRenderingContext2D | null>(null);
+const route = useRoute()
+const tabs = [
+  { key: 'overview', label: 'Обзор', icon: DashboardSquare01Icon },
+  { key: 'threats', label: 'Угрозы', icon: Shield01Icon },
+  { key: 'logs', label: 'Журнал', icon: File01Icon },
+] as const
+const view = computed(() => route.query.view === 'logs' || route.query.view === 'threats' ? route.query.view : 'overview')
+const activeTab = computed(() => tabs.find(tab => tab.key === view.value) ?? tabs[0])
+const headings = {
+  overview: { title: 'Обзор логов', description: 'HTTP-трафик, ответы сервера и подозрительные запросы.' },
+  threats: { title: 'Обнаруженные угрозы', description: 'Совпадения с правилами в адресах HTTP-запросов.' },
+  logs: { title: 'Журнал доступа', description: 'HTTP-запросы, статусы ответов и данные об источниках.' },
+}
 
-const play = usePlay();
+const source = shallowRef<LogReport>(demoReport())
+const isDemo = ref(true)
+const period = ref('all')
+const picker = ref<HTMLInputElement>()
+const importing = ref('')
+const progress = ref(0)
+const error = ref('')
+let worker: Worker | undefined
 
-onMounted(() => {
-    if (!canvas.value) return;
-    context.value = canvas.value.getContext('2d');
+const number = new Intl.NumberFormat('ru-RU')
+const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 2 })
+const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
+const date = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const time = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
 
-    if (!context.value) return;
-    play.set(canvas.value, context.value);
-    play.launch();
-});
+function formatBytes(bytes: number) {
+  for (const [unit, factor] of [['ГБ', 1e9], ['МБ', 1e6], ['КБ', 1e3]] as const) {
+    if (bytes >= factor) return `${decimal.format(bytes / factor)} ${unit}`
+  }
+  return `${number.format(bytes)} Б`
+}
+
+function stopImport() {
+  worker?.terminate()
+  worker = undefined
+  importing.value = ''
+}
+
+function importFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  stopImport()
+  error.value = ''
+  progress.value = 0
+  importing.value = file.name
+  try {
+    const scan = new Worker(new URL('../lib/log.worker.ts', import.meta.url), { type: 'module' })
+    worker = scan
+    scan.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
+      if (worker !== scan) return
+      if (data.kind === 'progress') {
+        progress.value = data.percent
+        return
+      }
+      if (data.kind === 'error') {
+        error.value = data.message
+      } else {
+        source.value = data.report
+        isDemo.value = false
+        period.value = 'all'
+      }
+      stopImport()
+    }
+    scan.onerror = () => {
+      if (worker !== scan) return
+      error.value = 'Обработчик журнала остановился. Попробуйте выбрать файл ещё раз.'
+      stopImport()
+    }
+    scan.postMessage(file)
+  } catch {
+    error.value = 'Не удалось запустить анализ файла в браузере.'
+    stopImport()
+  }
+}
+onUnmounted(stopImport)
+
+const end = computed(() => Math.floor(source.value.last / HOUR) * HOUR + HOUR)
+const start = computed(() => {
+  if (period.value === 'all') return Math.floor(source.value.first / DAY) * DAY
+  if (period.value === '1') return end.value - DAY
+  return Math.floor(source.value.last / DAY) * DAY - (Number(period.value) - 1) * DAY
+})
+const buckets = computed(() => source.value.buckets.filter(bucket => bucket.time >= start.value))
+const totals = computed(() => {
+  const total = emptyCounters()
+  buckets.value.forEach(bucket => addCounters(total, bucket))
+  return total
+})
+const visibleRequests = computed(() => source.value.requests.filter(entry => entry.time >= start.value))
+const visibleAlerts = computed(() => source.value.alerts.filter(entry => entry.time >= start.value))
+const dateRange = computed(() => {
+  const first = Math.max(start.value, source.value.first)
+  const last = source.value.last
+  if (Math.floor(first / DAY) === Math.floor(last / DAY)) return fullDate.format(last)
+  return `${new Date(first).getUTCFullYear() === new Date(last).getUTCFullYear() ? date.format(first) : fullDate.format(first)} — ${fullDate.format(last)}`
+})
+const hourly = computed(() => period.value === '1' || (period.value === 'all' && end.value - start.value <= DAY))
+const points = computed<ChartPoint[]>(() => {
+  const range = end.value - start.value
+  const windowSize = hourly.value ? HOUR : DAY * Math.max(1, Math.ceil(range / DAY / 18))
+  const duration = Math.ceil(range / windowSize)
+  const series = Array.from({ length: duration }, (_, index) => {
+    const stamp = start.value + index * windowSize
+    return {
+      label: hourly.value ? time.format(stamp) : date.format(stamp),
+      detail: hourly.value ? `${date.format(stamp)}, ${time.format(stamp)} UTC` :
+        windowSize > DAY ? `${date.format(stamp)} — ${date.format(Math.min(stamp + windowSize, end.value) - 1)}` : fullDate.format(stamp),
+      requests: 0, alerts: 0,
+    }
+  })
+  for (const bucket of buckets.value) {
+    const point = series[Math.floor((bucket.time - start.value) / windowSize)]
+    if (point) {
+      point.requests += bucket.requests
+      point.alerts += bucket.alerts
+    }
+  }
+  return series
+})
+
+const errors = computed(() => (totals.value.statuses[2] ?? 0) + (totals.value.statuses[3] ?? 0))
+const metrics = computed(() => [
+  { label: 'Всего запросов', value: number.format(totals.value.requests), note: 'Записей в выбранном периоде', icon: Activity01Icon, tone: 'blue' },
+  { label: 'Подозрительные', value: number.format(totals.value.alerts), note: `${number.format(totals.value.threats.sqli)} с признаками SQL-инъекции`, icon: Shield01Icon, tone: 'rose' },
+  { label: 'Ошибки HTTP', value: percent.format(totals.value.requests ? errors.value / totals.value.requests : 0), note: `${number.format(errors.value)} ответов 4xx и 5xx`, icon: AlertCircleIcon, tone: 'amber' },
+  { label: 'Объём ответов', value: formatBytes(totals.value.bytes), note: 'По полю размера в журнале', icon: Database01Icon, tone: 'teal' },
+])
+const responses = computed(() => statusGroups.map((group, index) => ({ ...group, count: totals.value.statuses[index] ?? 0 })))
+const responseGradient = computed(() => {
+  if (!totals.value.requests) return '#e8ecf5'
+  let start = 0
+  const stops = responses.value.filter(group => group.count).map(group => {
+    const from = start
+    start += group.count / totals.value.requests * 100
+    return `${group.color} ${from}% ${Math.min(start, 100)}%`
+  })
+  return stops.length === 1 ? stops[0]!.split(' ')[0] : `conic-gradient(${stops.join(', ')})`
+})
 </script>
 
 <template>
-    <div class="relative w-screen h-screen">
-<!--        <canvas ref="canvas" class="absolute w-full h-full"/>-->
+  <div class="log-workspace">
+    <aside class="log-sidebar">
+      <RouterLink class="aizo-brand" :to="{ name: 'Home' }" aria-label="Aizo — на обзор">
+        <span class="brand-mark"><HugeiconsIcon :icon="Activity01Icon" :size="23" :stroke-width="2.1" /></span>
+        <span class="brand-copy"><strong>aizo<span>.</span></strong><small>LOG ANALYTICS</small></span>
+      </RouterLink>
+
+      <p class="nav-caption">Аналитика</p>
+      <nav class="log-nav" aria-label="Аналитика">
+        <RouterLink
+          v-for="tab in tabs" :key="tab.key" class="nav-link" :class="{ 'is-current': view === tab.key }"
+          :to="{ name: 'Home', query: tab.key === 'overview' ? {} : { view: tab.key } }"
+          :aria-current-value="view === tab.key ? 'page' : 'false'"
+        >
+          <HugeiconsIcon :icon="tab.icon" :size="20" />
+          <span>{{ tab.label }}</span>
+          <span v-if="tab.key === 'threats' && totals.alerts" class="nav-count">{{ number.format(totals.alerts) }}</span>
+        </RouterLink>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="source-panel">
+          <div class="source-panel-heading"><i></i>{{ isDemo ? 'Демо-режим' : 'Локальный источник' }}</div>
+          <div class="source-file" :title="source.name"><HugeiconsIcon :icon="File01Icon" :size="16" /><span>{{ source.name }}</span></div>
+          <p>{{ isDemo ? 'Пример журнала доступа' : formatBytes(source.size) }}</p>
+        </div>
+        <RouterLink class="profile-link" :to="{ name: 'Profile' }">
+          <span class="profile-icon"><HugeiconsIcon :icon="UserCircleIcon" :size="19" /></span>
+          <span>Профиль</span>
+          <HugeiconsIcon :icon="ArrowRight01Icon" :size="15" class="profile-arrow" />
+        </RouterLink>
+      </div>
+    </aside>
+
+    <div class="workspace-main">
+      <header class="workspace-header">
+        <div class="breadcrumbs"><span>Аналитика</span><span class="breadcrumb-slash">/</span><strong>{{ activeTab.label }}</strong></div>
+        <span class="local-status"><HugeiconsIcon :icon="Shield01Icon" :size="15" /> {{ isDemo ? 'Демо-данные' : 'Анализ в браузере' }}</span>
+      </header>
+
+      <main class="dashboard-content">
+        <div class="dashboard-heading">
+          <div>
+            <h1>{{ headings[view].title }}</h1>
+            <p>{{ headings[view].description }}</p>
+          </div>
+          <button type="button" class="primary-button" :disabled="!!importing" @click="picker?.click()"><HugeiconsIcon :icon="Upload01Icon" :size="19" /> Импортировать лог</button>
+          <input ref="picker" type="file" accept=".log,.txt,text/plain" hidden @change="importFile" />
+        </div>
+
+        <div v-if="importing" class="import-status" role="status">
+          <span>Анализ <strong>{{ importing }}</strong> · {{ progress }}%</span>
+          <progress :value="progress" max="100" aria-label="Ход анализа"></progress>
+          <button class="secondary-button" type="button" @click="stopImport">Отменить</button>
+        </div>
+        <p v-if="error" class="import-error" role="alert"><HugeiconsIcon :icon="AlertCircleIcon" :size="18" />{{ error }}</p>
+
+        <div class="dashboard-toolbar">
+          <span class="range-label"><HugeiconsIcon :icon="Calendar03Icon" :size="17" /> {{ dateRange }}</span>
+          <label class="filter-select period-select">
+            <select v-model="period" aria-label="Период анализа">
+              <option value="all">Весь период</option>
+              <option value="1">Последние 24 часа</option>
+              <option value="7">Последние 7 дней</option>
+              <option value="30">Последние 30 дней</option>
+            </select>
+            <HugeiconsIcon :icon="ArrowDown01Icon" :size="14" />
+          </label>
+        </div>
+
+        <template v-if="view === 'overview'">
+          <section class="metrics-grid" aria-label="Показатели журнала">
+            <article v-for="metric in metrics" :key="metric.label" class="log-card metric-card">
+              <div class="metric-heading">
+                <span class="metric-icon" :data-tone="metric.tone"><HugeiconsIcon :icon="metric.icon" :size="19" /></span>
+                <h2>{{ metric.label }}</h2>
+              </div>
+              <strong class="metric-value">{{ metric.value }}</strong>
+              <p>{{ metric.note }}</p>
+            </article>
+          </section>
+
+          <div class="charts-grid">
+            <TrafficChart :points="points" />
+            <section class="log-card response-card" aria-labelledby="response-heading">
+              <div class="card-heading">
+                <div><h2 id="response-heading">Статусы ответов</h2><p>Распределение HTTP-кодов</p></div>
+              </div>
+              <div class="response-content">
+                <div class="response-donut" :style="{ background: responseGradient }" aria-hidden="true">
+                  <div class="donut-label"><strong>{{ number.format(totals.requests) }}</strong><span>ответов</span></div>
+                </div>
+                <ul class="response-legend">
+                  <li v-for="group in responses.filter(group => group.label !== '1xx' || group.count)" :key="group.label">
+                    <i class="legend-dot" :style="{ background: group.color }"></i>
+                    <span><strong>{{ group.label }}</strong> {{ group.description }}</span>
+                    <b>{{ number.format(group.count) }}</b>
+                  </li>
+                </ul>
+              </div>
+            </section>
+          </div>
+
+          <LogEntries :entries="visibleAlerts" :total="totals.alerts" view="recent" />
+        </template>
+
+        <template v-else>
+          <section v-if="view === 'threats'" class="threat-grid" aria-label="Сигналы по типам">
+            <article v-for="[key, threat] in Object.entries(threatTypes)" :key="key" class="log-card threat-metric">
+              <span class="threat-mark" :style="{ color: threat.color }"><HugeiconsIcon :icon="Shield01Icon" :size="21" /></span>
+              <div><h2>{{ threat.label }}</h2><strong>{{ number.format(totals.threats[key as keyof typeof threatTypes]) }}</strong></div>
+            </article>
+          </section>
+          <LogEntries v-if="view === 'threats'" key="threats" :entries="visibleAlerts" :total="totals.alerts" view="threats" />
+          <LogEntries v-else key="logs" :entries="visibleRequests" :total="totals.requests" view="logs" />
+        </template>
+
+        <footer class="dashboard-footer">
+          <span>{{ isDemo ? 'Демонстрационные данные' : source.name }}</span>
+          <span v-if="source.skipped">Пропущено строк неподдерживаемого формата · {{ number.format(source.skipped) }}</span>
+        </footer>
+      </main>
     </div>
+  </div>
 </template>
